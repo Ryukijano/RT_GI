@@ -2,6 +2,7 @@
 
 The Vulkan pass only traces visible-surface records, context records and direct light. The sufficient statistics, ridge solve and network evaluation are PyTorch so the renderer logic can be checked before porting the point network to a shader.
 """
+import time
 import numpy as np
 import torch
 import slangpy as spy
@@ -35,6 +36,21 @@ def accumulate(net, loglam, rec, st, nroom, W0, A, b, forget=1.0):
 def solve(net, loglam, A, b):
     """Solve the per-room ridge systems and return corrections as W x 3 x d."""
     return torch.linalg.solve(A + torch.diag(loglam.exp() + 1e-3), b).transpose(1, 2)
+
+
+def accumulate_precomputed(loglam, rec, st, nroom, W0, A, b, forget, stat_flat):
+    """Accumulate statistics when memory_phi.slang wrote phi followed by normalized residuals.
+
+    Invalid records have exactly zero phi and residual from the shader, so they contribute neither to A nor b. ``st`` is unused but kept in the signature to document the same frame state.
+    """
+    d = W0.shape[-1]
+    nrec = rec.shape[0]
+    phi = stat_flat[:nrec * d].view(nroom, -1, d)
+    res = stat_flat[nrec * d:nrec * (d + 3)].view(nroom, -1, 3)
+    A = torch.baddbmm(A, phi.transpose(1, 2), phi, beta=forget, alpha=1)
+    b = torch.baddbmm(b, phi.transpose(1, 2), res, beta=forget, alpha=1)
+    return A, b
+
 
 
 class TorchMemoryRenderer:
@@ -156,13 +172,14 @@ class FleetMemory(A.FleetArm):
     """
 
     arm = 3
-    spans = ("tlas", "context", "render")
+    spans = ("tlas", "context", "phi", "render")
 
     def setup(self, cfg):
-        mc = dict(model=ROOT / "outputs/model_memory_0.pt", paths=6144, forget=1.0, memory=True, seed=100)
+        mc = dict(model=ROOT / "outputs/model_memory_0.pt", paths=6144, forget=1.0, memory=True, seed=100, shader_phi=True)
         mc.update(cfg.get("memory", {}))
         self.mc = mc
         self.paths, self.forget, self.memory, self.mem_seed = int(mc["paths"]), float(mc["forget"]), bool(mc["memory"]), int(mc["seed"])
+        self.shader_phi = bool(mc["shader_phi"])
         mp = Path(mc["model"])
         if not mp.is_absolute():
             mp = ROOT / mp
@@ -178,10 +195,15 @@ class FleetMemory(A.FleetArm):
             raise ValueError("memory.slang currently expects NN_IN=54 and NN_OUT=32")
         self.wbuf = self.d.create_buffer(size=self.fg.W * 3 * self.net.d * 4, struct_size=4, usage=gpu.U | spy.BufferUsage.shared)
         self.wtorch = self.wbuf.to_torch(spy.DataType.float32).view(self.fg.W * 3 * self.net.d)
+        self.w0buf = self.d.create_buffer(size=self.fg.W * 3 * self.net.d * 4, struct_size=4, usage=gpu.U | spy.BufferUsage.shared)
+        self.w0torch = self.w0buf.to_torch(spy.DataType.float32).view(self.fg.W * 3 * self.net.d)
+        self.scalebuf = self.d.create_buffer(size=self.fg.W * 4, struct_size=4, usage=gpu.U | spy.BufferUsage.shared)
+        self.scaletorch = self.scalebuf.to_torch(spy.DataType.float32).view(self.fg.W)
         self.kctx = gpu.kernels("records.slang", ["make_records"], dict(NV=2, SCENE_TEXTURES=0, TEX_LOD=0, NO_NEE=0))["make_records"]
-        self.ctx_buf = self.ctx_view = None
+        self.kphi = gpu.kernels("memory_phi.slang", ["memory_phi"], self.defines())["memory_phi"] if self.shader_phi else None
+        self.ctx_buf = self.ctx_view = self.stat_buf = self.stat_view = None
         if self.memory:
-            self.ctx_buf, self.ctx_view = _shared_records(self.d, self.fg.W * self.paths * 2)
+            self._make_context_buffers()
         self.r["mode"] = 1
         self.frame_index = 0
         self.reset_memory()
@@ -198,13 +220,22 @@ class FleetMemory(A.FleetArm):
         self.A = torch.zeros(self.fg.W, d, d, device="cuda")
         self.b = torch.zeros(self.fg.W, d, 3, device="cuda")
         self.frame_index = 0
+        self.cuda_times = []
+        self.host_times = []
+
+    def _make_context_buffers(self):
+        n = self.fg.W * self.paths * 2
+        self.ctx_buf, self.ctx_view = _shared_records(self.d, n)
+        if self.shader_phi:
+            self.stat_buf = self.d.create_buffer(size=n * (self.net.d + 3) * 4, struct_size=4, usage=gpu.U | spy.BufferUsage.shared)
+            self.stat_view = self.stat_buf.to_torch(spy.DataType.float32).view(n * (self.net.d + 3))
 
     def set_paths(self, paths):
         paths = int(paths)
         if paths != self.paths:
             self.paths = paths
             if self.memory:
-                self.ctx_buf, self.ctx_view = _shared_records(self.d, self.fg.W * self.paths * 2)
+                self._make_context_buffers()
 
     def _span(self, T, enc, i, name):
         return T.span(enc, i, name) if T is not None and name in T.spans else nullcontext()
@@ -212,6 +243,23 @@ class FleetMemory(A.FleetArm):
     def step(self, enc, T, i, t):
         """One frame. The passed encoder is deliberately unused: Vulkan and PyTorch must synchronise between context tracing and rendering."""
         d = self.d
+        h0 = time.perf_counter()
+        cev = {k: torch.cuda.Event(enable_timing=True) for k in ("start", "copy_state", "branch", "copy_pre", "accum_start", "accumulate", "solve", "copy_out")}
+        cev["start"].record()
+        if t not in self.fg.frames:
+            self.fg.frames[t] = self.fg._pack(t)
+        st = torch.from_numpy(self.fg.frames[t][3].reshape(self.fg.W, self.fg.ns)).cuda()
+        cev["copy_state"].record()
+        with torch.no_grad():
+            W0 = self.net.room(st)
+            sc = Mo.scale(st)
+            cev["branch"].record()
+            self.w0torch.copy_(W0.reshape(-1))
+            self.scaletorch.copy_(sc)
+            cev["copy_pre"].record()
+            torch.cuda.synchronize()
+        h1 = time.perf_counter()
+
         e1 = d.create_command_encoder()
         self.fg.upload(e1, t)
         with self._span(T, e1, i, "tlas"):
@@ -220,20 +268,40 @@ class FleetMemory(A.FleetArm):
         if self.memory:
             with self._span(T, e1, i, "context"):
                 self.kctx.dispatch(spy.uint3(self.paths, self.fg.W, 1), vars={**self.fg.vars(), "gFrame": 1, "gSeed": self.mem_seed + self.frame_index, "gR": self.paths, "gMaxB": 32, "gGrid": 0, "gRec": self.ctx_buf}, command_encoder=e1)
+            if self.shader_phi:
+                e1.global_barrier()
+                total = self.fg.W * self.paths * 2
+                with self._span(T, e1, i, "phi"):
+                    self.kphi.dispatch(spy.uint3(total, 1, 1), vars={"gMemNet": self.netbuf, "gState": self.fg.vars()["gState"], "gStateN": self.fg.ns, "gMemW": self.wbuf, "gMemW0": self.w0buf, "gMemScale": self.scalebuf, "gMemRec": self.ctx_buf, "gMemStat": self.stat_buf, "gMemTotal": total}, command_encoder=e1)
         d.submit_command_buffer(e1.finish())
+        h2 = time.perf_counter()
         d.wait()
+        h3 = time.perf_counter()
 
-        st = torch.from_numpy(self.fg.f.state(t)).cuda()
+        cev["accum_start"].record()
         with torch.no_grad():
-            W0 = self.net.room(st)
             if self.memory:
-                self.A, self.b = accumulate(self.net, self.loglam, self.ctx_view, st, self.fg.W, W0, self.A, self.b, self.forget)
+                if self.shader_phi:
+                    self.A, self.b = accumulate_precomputed(self.loglam, self.ctx_view, st, self.fg.W, W0, self.A, self.b, self.forget, self.stat_view)
+                else:
+                    self.A, self.b = accumulate(self.net, self.loglam, self.ctx_view, st, self.fg.W, W0, self.A, self.b, self.forget)
+            cev["accumulate"].record()
+            if self.memory:
                 dW = solve(self.net, self.loglam, self.A, self.b)
             else:
                 dW = torch.zeros_like(W0)
-            Ws = (W0 + dW) * Mo.scale(st)[:, None, None]
+            Ws = (W0 + dW) * sc[:, None, None]
+            cev["solve"].record()
             self.wtorch.copy_(Ws.reshape(-1))
+            cev["copy_out"].record()
             torch.cuda.synchronize()
+        h4 = time.perf_counter()
+        self.cuda_times.append(dict(
+            copy=cev["start"].elapsed_time(cev["copy_state"]) + cev["branch"].elapsed_time(cev["copy_pre"]) + cev["solve"].elapsed_time(cev["copy_out"]),
+            branch=cev["copy_state"].elapsed_time(cev["branch"]),
+            accumulate=cev["accum_start"].elapsed_time(cev["accumulate"]) if self.memory else 0.0,
+            solve=cev["accumulate"].elapsed_time(cev["solve"]),
+        ))
 
         e2 = d.create_command_encoder()
         e2.clear_buffer(self.seen)
@@ -241,6 +309,12 @@ class FleetMemory(A.FleetArm):
         with self._span(T, e2, i, "render"):
             self.draw(e2)
         d.submit_command_buffer(e2.finish())
+        h5 = time.perf_counter()
         d.wait()
+        h6 = time.perf_counter()
+        self.host_times.append(dict(
+            pre_torch=(h1 - h0) * 1000, issue_context=(h2 - h1) * 1000, wait_context=(h3 - h2) * 1000,
+            post_torch=(h4 - h3) * 1000, issue_render=(h5 - h4) * 1000, wait_render=(h6 - h5) * 1000, total=(h6 - h0) * 1000,
+        ))
         self.frame += 1
         self.frame_index += 1

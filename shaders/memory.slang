@@ -23,11 +23,8 @@ void memEnter(uint w, float3 origin, float side)
 float memState(uint i) { return gState[gMemRoom * gStateN + i]; }
 float3 memCanon(float3 v) { return float3(v.x * gMemSide, v.y, v.z); }
 
-float3 memRadiance(Surf s, float3 woWorld)
+CoopVec<half, NN_OUT> memPhiValues(float3 p, float3 n, float3 wo, float rough, float3 f0)
 {
-    float3 p = memCanon(s.p - gMemOrigin);
-    float3 n = memCanon(s.n);
-    float3 wo = memCanon(woWorld);
     float w1 = memState(S_W1) + 1.0f;
     float w2 = memState(S_W2) + 1.0f;
     float h = memState(S_H) + 2.7f;
@@ -49,13 +46,13 @@ float3 memRadiance(Surf s, float3 woWorld)
     f[o++] = wo.x;
     f[o++] = wo.y;
     f[o++] = wo.z;
-    f[o++] = s.rough;
-    f[o++] = s.f0.x;
-    f[o++] = s.f0.y;
-    f[o++] = s.f0.z;
-    f[o++] = rd.x * (1.0f - s.rough);
-    f[o++] = rd.y * (1.0f - s.rough);
-    f[o++] = rd.z * (1.0f - s.rough);
+    f[o++] = rough;
+    f[o++] = f0.x;
+    f[o++] = f0.y;
+    f[o++] = f0.z;
+    f[o++] = rd.x * (1.0f - rough);
+    f[o++] = rd.y * (1.0f - rough);
+    f[o++] = rd.z * (1.0f - rough);
 
     float u[5];
     u[0] = q.x / 2.0f;
@@ -83,7 +80,15 @@ float3 memRadiance(Surf s, float3 woWorld)
 
     CoopVec<half, NN_IN> x;
     [ForceUnroll] for (int i = 0; i < NN_IN; ++i) x[i] = half(f[i]);
-    CoopVec<half, NN_OUT> phi = nnForward(x, gMemNet);
+    return nnForward(x, gMemNet);
+}
+
+float3 memRadiance(Surf s, float3 woWorld)
+{
+    float3 p = memCanon(s.p - gMemOrigin);
+    float3 n = memCanon(s.n);
+    float3 wo = memCanon(woWorld);
+    CoopVec<half, NN_OUT> phi = memPhiValues(p, n, wo, s.rough, s.f0);
     uint base = gMemRoom * 3 * NN_OUT;
     float3 L = float3(0, 0, 0);
     [ForceUnroll] for (int c = 0; c < 3; ++c)
