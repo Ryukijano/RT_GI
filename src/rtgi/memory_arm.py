@@ -38,13 +38,12 @@ def solve(net, loglam, A, b):
     return torch.linalg.solve(A + torch.diag(loglam.exp() + 1e-3), b).transpose(1, 2)
 
 
-def accumulate_precomputed(loglam, rec, st, nroom, W0, A, b, forget, stat_flat):
-    """Accumulate statistics when memory_phi.slang wrote phi followed by normalized residuals.
+def accumulate_precomputed(loglam, nrec, nroom, W0, A, b, forget, stat_flat):
+    """Accumulate statistics when a shader wrote phi followed by normalized residuals.
 
-    Invalid records have exactly zero phi and residual from the shader, so they contribute neither to A nor b. ``st`` is unused but kept in the signature to document the same frame state.
+    Invalid records have exactly zero phi and residual from the shader, so they contribute neither to A nor b.
     """
     d = W0.shape[-1]
-    nrec = rec.shape[0]
     phi = stat_flat[:nrec * d].view(nroom, -1, d)
     res = stat_flat[nrec * d:nrec * (d + 3)].view(nroom, -1, 3)
     A = torch.baddbmm(A, phi.transpose(1, 2), phi, beta=forget, alpha=1)
@@ -168,18 +167,20 @@ def _pack_trunk(net, d):
 class FleetMemory(A.FleetArm):
     """Fleet arm whose visible-surface bounced light is evaluated by memory.slang.
 
-    Context records, sufficient statistics, the ridge solve and the branch network remain in PyTorch. The shader receives the scaled corrected matrix and evaluates only the point trunk.
+    Context feature/residual evaluation and visible-surface rendering run in Vulkan. The batched sufficient-statistic reduction, ridge solve and branch network remain in PyTorch. The shader receives the scaled corrected matrix and evaluates only the point trunk for visible surfaces.
     """
 
     arm = 3
     spans = ("tlas", "context", "phi", "render")
 
     def setup(self, cfg):
-        mc = dict(model=ROOT / "outputs/model_memory_0.pt", paths=6144, forget=1.0, memory=True, seed=100, shader_phi=True)
+        mc = dict(model=ROOT / "outputs/model_memory_0.pt", paths=6144, forget=1.0, memory=True, seed=100, shader_phi=True, fused=True)
         mc.update(cfg.get("memory", {}))
         self.mc = mc
         self.paths, self.forget, self.memory, self.mem_seed = int(mc["paths"]), float(mc["forget"]), bool(mc["memory"]), int(mc["seed"])
         self.shader_phi = bool(mc["shader_phi"])
+        self.fused = bool(mc["fused"])
+        self.need_records = (not self.shader_phi) or (not self.fused)
         mp = Path(mc["model"])
         if not mp.is_absolute():
             mp = ROOT / mp
@@ -199,8 +200,9 @@ class FleetMemory(A.FleetArm):
         self.w0torch = self.w0buf.to_torch(spy.DataType.float32).view(self.fg.W * 3 * self.net.d)
         self.scalebuf = self.d.create_buffer(size=self.fg.W * 4, struct_size=4, usage=gpu.U | spy.BufferUsage.shared)
         self.scaletorch = self.scalebuf.to_torch(spy.DataType.float32).view(self.fg.W)
-        self.kctx = gpu.kernels("records.slang", ["make_records"], dict(NV=2, SCENE_TEXTURES=0, TEX_LOD=0, NO_NEE=0))["make_records"]
-        self.kphi = gpu.kernels("memory_phi.slang", ["memory_phi"], self.defines())["memory_phi"] if self.shader_phi else None
+        self.kctx = gpu.kernels("records.slang", ["make_records"], dict(NV=2, SCENE_TEXTURES=0, TEX_LOD=0, NO_NEE=0))["make_records"] if self.need_records else None
+        self.kphi = gpu.kernels("memory_phi.slang", ["memory_phi"], self.defines())["memory_phi"] if self.shader_phi and not self.fused else None
+        self.ktrace = gpu.kernels("memory_trace.slang", ["memory_trace"], dict(NV=2, **self.defines()))["memory_trace"] if self.shader_phi and self.fused else None
         self.ctx_buf = self.ctx_view = self.stat_buf = self.stat_view = None
         if self.memory:
             self._make_context_buffers()
@@ -225,7 +227,9 @@ class FleetMemory(A.FleetArm):
 
     def _make_context_buffers(self):
         n = self.fg.W * self.paths * 2
-        self.ctx_buf, self.ctx_view = _shared_records(self.d, n)
+        self.ctx_buf = self.ctx_view = None
+        if self.need_records:
+            self.ctx_buf, self.ctx_view = _shared_records(self.d, n)
         if self.shader_phi:
             self.stat_buf = self.d.create_buffer(size=n * (self.net.d + 3) * 4, struct_size=4, usage=gpu.U | spy.BufferUsage.shared)
             self.stat_view = self.stat_buf.to_torch(spy.DataType.float32).view(n * (self.net.d + 3))
@@ -266,13 +270,18 @@ class FleetMemory(A.FleetArm):
             self.fg.build(e1)
         e1.global_barrier()
         if self.memory:
-            with self._span(T, e1, i, "context"):
-                self.kctx.dispatch(spy.uint3(self.paths, self.fg.W, 1), vars={**self.fg.vars(), "gFrame": 1, "gSeed": self.mem_seed + self.frame_index, "gR": self.paths, "gMaxB": 32, "gGrid": 0, "gRec": self.ctx_buf}, command_encoder=e1)
-            if self.shader_phi:
-                e1.global_barrier()
-                total = self.fg.W * self.paths * 2
-                with self._span(T, e1, i, "phi"):
-                    self.kphi.dispatch(spy.uint3(total, 1, 1), vars={"gMemNet": self.netbuf, "gState": self.fg.vars()["gState"], "gStateN": self.fg.ns, "gMemW": self.wbuf, "gMemW0": self.w0buf, "gMemScale": self.scalebuf, "gMemRec": self.ctx_buf, "gMemStat": self.stat_buf, "gMemTotal": total}, command_encoder=e1)
+            fv = self.fg.vars()
+            total = self.fg.W * self.paths * 2
+            if self.shader_phi and self.fused:
+                with self._span(T, e1, i, "context"):
+                    self.ktrace.dispatch(spy.uint3(self.paths, self.fg.W, 1), vars={**fv, "gFrame": 1, "gSeed": self.mem_seed + self.frame_index, "gR": self.paths, "gMaxB": 32, "gGrid": 0, "gMemNet": self.netbuf, "gMemW": self.wbuf, "gMemW0": self.w0buf, "gMemScale": self.scalebuf, "gMemStat": self.stat_buf}, command_encoder=e1)
+            else:
+                with self._span(T, e1, i, "context"):
+                    self.kctx.dispatch(spy.uint3(self.paths, self.fg.W, 1), vars={**fv, "gFrame": 1, "gSeed": self.mem_seed + self.frame_index, "gR": self.paths, "gMaxB": 32, "gGrid": 0, "gRec": self.ctx_buf}, command_encoder=e1)
+                if self.shader_phi:
+                    e1.global_barrier()
+                    with self._span(T, e1, i, "phi"):
+                        self.kphi.dispatch(spy.uint3(total, 1, 1), vars={"gMemNet": self.netbuf, "gState": fv["gState"], "gStateN": self.fg.ns, "gMemW": self.wbuf, "gMemW0": self.w0buf, "gMemScale": self.scalebuf, "gMemRec": self.ctx_buf, "gMemStat": self.stat_buf, "gMemTotal": total}, command_encoder=e1)
         d.submit_command_buffer(e1.finish())
         h2 = time.perf_counter()
         d.wait()
@@ -282,7 +291,7 @@ class FleetMemory(A.FleetArm):
         with torch.no_grad():
             if self.memory:
                 if self.shader_phi:
-                    self.A, self.b = accumulate_precomputed(self.loglam, self.ctx_view, st, self.fg.W, W0, self.A, self.b, self.forget, self.stat_view)
+                    self.A, self.b = accumulate_precomputed(self.loglam, self.fg.W * self.paths * 2, self.fg.W, W0, self.A, self.b, self.forget, self.stat_view)
                 else:
                     self.A, self.b = accumulate(self.net, self.loglam, self.ctx_view, st, self.fg.W, W0, self.A, self.b, self.forget)
             cev["accumulate"].record()
