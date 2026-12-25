@@ -29,3 +29,7 @@ Task 2: PASS, but the static-frame tuned SHaRC error is already close to Task-1 
 Task 3: created src/rtgi/memory_arm.py and tests/check_memory_arm.py; ran the PyTorch memory renderer for 3 frames at frame 30 with 6144 context paths per room per frame.
 Task 3 numbers: memory error 0.017132 versus Task-1 32k target 0.0180 (4.8% difference); context off 0.028053 versus the same model's state-only 0.0280 (0.19% difference); memory brightness 0.988.
 Task 3: PASS.
+
+Task 4: wrote shaders/memory.slang, added FleetMemory in src/rtgi/memory_arm.py, and ran tests/check_memory_shader.py with 1024 context paths per room per frame for 3 frames.
+Task 4 numbers: shader/PyTorch mean relative difference 0.000634 overall and 0.000582 in mirrored rooms; seed-4242 error 0.023288 PyTorch versus 0.023314 shader (0.11% change); memory=False with model_state_0 gives 0.026517, matching Task-1 state 0.0265.
+Task 4: PASS (independent read-only review found no correctness bug; barriers were then made explicit and parity re-run green).
