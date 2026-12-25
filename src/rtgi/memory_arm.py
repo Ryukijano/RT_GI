@@ -46,8 +46,8 @@ def accumulate_precomputed(loglam, nrec, nroom, W0, A, b, forget, stat_flat):
     d = W0.shape[-1]
     phi = stat_flat[:nrec * d].view(nroom, -1, d)
     res = stat_flat[nrec * d:nrec * (d + 3)].view(nroom, -1, 3)
-    A = torch.baddbmm(A, phi.transpose(1, 2), phi, beta=forget, alpha=1)
-    b = torch.baddbmm(b, phi.transpose(1, 2), res, beta=forget, alpha=1)
+    A.baddbmm_(phi.transpose(1, 2), phi, beta=forget, alpha=1)
+    b.baddbmm_(phi.transpose(1, 2), res, beta=forget, alpha=1)
     return A, b
 
 
@@ -63,6 +63,7 @@ class TorchMemoryRenderer:
         self.net.load_state_dict(ck["sd"])
         self.net.eval()
         self.loglam = ck["loglam"].detach().clone().cuda()
+        self.reg = torch.diag(self.loglam.exp() + 1e-3)
         self.kvis = gpu.kernels("records.slang", ["make_records"], dict(NV=1, SCENE_TEXTURES=0, TEX_LOD=0, NO_NEE=0))["make_records"]
         self.kctx = gpu.kernels("records.slang", ["make_records"], dict(NV=2, SCENE_TEXTURES=0, TEX_LOD=0, NO_NEE=0))["make_records"]
         self.direct = A.FleetPT(fg, dict(render=dict(mode=2, spp=direct_spp, max_bounce=48, rr_start=5)))
@@ -115,7 +116,7 @@ class TorchMemoryRenderer:
             W0 = self.net.room(st)
             if self.memory:
                 self.A, self.b = accumulate(self.net, self.loglam, self.ctx_view, st, self.W, W0, self.A, self.b, self.forget)
-                dW = solve(self.net, self.loglam, self.A, self.b)
+                dW = torch.linalg.solve(self.A + self.reg, self.b).transpose(1, 2)
                 Wuse = W0 + dW
             else:
                 dW = torch.zeros_like(W0)
@@ -189,6 +190,7 @@ class FleetMemory(A.FleetArm):
         self.net.load_state_dict(ck["sd"])
         self.net.eval()
         self.loglam = ck["loglam"].detach().clone().cuda()
+        self.reg = torch.diag(self.loglam.exp() + 1e-3)
         self.d = gpu.device(interop=True)
         blob, self.nn_offsets = _pack_trunk(self.net, self.d)
         self.netbuf = gpu.buf(np.frombuffer(blob, np.uint8), 1)
@@ -296,7 +298,7 @@ class FleetMemory(A.FleetArm):
                     self.A, self.b = accumulate(self.net, self.loglam, self.ctx_view, st, self.fg.W, W0, self.A, self.b, self.forget)
             cev["accumulate"].record()
             if self.memory:
-                dW = solve(self.net, self.loglam, self.A, self.b)
+                dW = torch.linalg.solve(self.A + self.reg, self.b).transpose(1, 2)
             else:
                 dW = torch.zeros_like(W0)
             Ws = (W0 + dW) * sc[:, None, None]

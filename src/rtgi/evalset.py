@@ -34,27 +34,33 @@ def _pixel_mask(fg, frame):
     return (v[:, 15] > 0).view(fg.W, Y, X).cpu().numpy()
 
 
-def make(seed, frame=30):
+def make(seed, frame=30, spp=4096, noise_spp=1024):
     """Create ``outputs/eval_<seed>_f<frame>.npz`` and return its path.
 
     Seed 4242 frame 30 reuses the already rendered development reference in ``fleet_test_b.npz``; only its mask is generated here.
+    ``spp`` is the reference sample count and ``noise_spp`` the independent repeat count; the defaults are the fixed Task-1 values.
     """
     out = path(seed, frame)
     if out.exists():
+        z = np.load(out)
+        have = int(z["reference_spp"]) if "reference_spp" in z.files else 4096
+        have_noise = int(z["noise_repeat_spp"]) if "noise_repeat_spp" in z.files else 1024
+        if have != int(spp) or have_noise != int(noise_spp):
+            raise RuntimeError(f"{out} already exists with reference_spp={have}, noise_spp={have_noise}, requested {spp}/{noise_spp}")
         return out
     gpu.device(interop=True)  # must happen before the first device creation in this process
     fg = F.FleetGPU(W, (X, Y)).load(F.Fleet(W, 64, seed))
     old = ROOT / "outputs" / "fleet_test_b.npz"
-    if seed == 4242 and frame == 30 and old.exists():
+    if seed == 4242 and frame == 30 and old.exists() and int(spp) == 4096 and int(noise_spp) == 1024:
         z = np.load(old)
         D, I, I2 = z["D"].copy(), z["I"].copy(), z["I2"].copy()
     else:
         a = A.FleetPT(fg, dict(render=dict(max_bounce=48, rr_start=5)))
         A.run(a, [frame])
-        D, I = a.probe(4096)
-        I2 = a.probe(1024, seed_off=55)[1]
+        D, I = a.probe(int(spp))
+        I2 = a.probe(int(noise_spp), seed_off=55)[1]
     mask = _pixel_mask(fg, frame)
-    np.savez(out, D=D, I=I, I2=I2, mask=mask)
+    np.savez(out, D=D, I=I, I2=I2, mask=mask, reference_spp=np.array(int(spp)), noise_repeat_spp=np.array(int(noise_spp)))
     return out
 
 
