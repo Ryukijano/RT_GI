@@ -30,7 +30,7 @@ FORGET_VALUES = [1.0, 0.95, 0.9, 0.8]
 CALIB_VERSION = 8
 FORGET_VERSION = 2
 OUTCSV = R / "outputs/reset_curve.csv"
-FIELDS = ["method", "budget_ms", "train_seed", "eval_seed", "frame", "error", "achieved_ms", "params", "fit"]
+FIELDS = ["method", "budget_ms", "train_seed", "eval_seed", "frame", "error", "achieved_ms", "eval_wall_ms", "params", "fit"]
 
 # Frozen Task-2 SHaRC winner. Only tile is adjusted downward when a budget requires it.
 SHARC_TUNED = dict(mode=1, bounces=48, voxel=0.3, tile=1, accum_frames=30, stale_frames=32, jitter=0.0)
@@ -295,6 +295,26 @@ def score_curves(arm, refs):
     return scores
 
 
+def measure_episode_wall(factory):
+    """Measure unsynced/pipelined sequential playback cost on the eval scene with a second fresh renderer.
+
+    The scoring pass must synchronise every frame to read images, so timing that pass would measure
+    the evaluation harness rather than the renderer. This second run has no per-frame callback,
+    matching the calibration measurement protocol while using the eval seed's sequential frames.
+    """
+    arm = factory()
+    before = other_gpu_processes()
+    t0 = time.perf_counter()
+    A.run(arm, range(TEP))
+    wall = (time.perf_counter() - t0) * 1000 / TEP
+    after = other_gpu_processes()
+    del arm
+    gc.collect()
+    if before or after:
+        raise RuntimeError(f"eval timing contaminated: before={before} after={after}")
+    return wall
+
+
 def append_rows(rows):
     new = not OUTCSV.exists()
     with OUTCSV.open("a", newline="") as f:
@@ -348,7 +368,7 @@ def tune_forget(fg4242, refs4242, paths):
 
 
 def indirect_only_rows(method, budget, train_seed, eval_seed, fit, params, measurement):
-    return [dict(method=method, budget_ms=budget, train_seed=train_seed, eval_seed=eval_seed, frame=fr, error=np.nan, achieved_ms=measurement["wall_ms"], params=json.dumps(params), fit=bool(fit)) for fr in SCORE_FRAMES]
+    return [dict(method=method, budget_ms=budget, train_seed=train_seed, eval_seed=eval_seed, frame=fr, error=np.nan, achieved_ms=measurement["wall_ms"], eval_wall_ms="", params=json.dumps(params), fit=bool(fit)) for fr in SCORE_FRAMES]
 
 
 def run_all(calib, forget):
@@ -371,37 +391,43 @@ def run_all(calib, forget):
                     append_rows(indirect_only_rows(method, budget, 0, eval_seed, False, mc["params"], mc["measurement"]))
                     continue
                 if method == "path_tracing":
-                    arm = make_pt(fg, mc["params"]["spp"])
+                    factory = lambda: make_pt(fg, mc["params"]["spp"])
                 else:
-                    arm = make_sharc(fg, mc["params"]["tile"], mc["params"].get("spp", 1.0))
+                    factory = lambda: make_sharc(fg, mc["params"]["tile"], mc["params"].get("spp", 1.0))
                 print(f"run {method} eval{eval_seed} budget{budget} params{mc['params']}", flush=True)
+                arm = factory()
                 sc = score_curves(arm, refs)
-                rows = [dict(method=method, budget_ms=budget, train_seed=0, eval_seed=eval_seed, frame=fr, error=sc[fr], achieved_ms=mc["measurement"]["wall_ms"], params=json.dumps(mc["params"]), fit=True) for fr in SCORE_FRAMES]
-                append_rows(rows)
                 del arm
                 gc.collect()
+                eval_ms = measure_episode_wall(factory)
+                rows = [dict(method=method, budget_ms=budget, train_seed=0, eval_seed=eval_seed, frame=fr, error=sc[fr], achieved_ms=mc["measurement"]["wall_ms"], eval_wall_ms=float(eval_ms), params=json.dumps(mc["params"]), fit=True) for fr in SCORE_FRAMES]
+                append_rows(rows)
             # State and memory depend on the training seed.
             for train_seed in TRAIN_SEEDS:
                 stc = bc["state"]
                 if not stc["fit"]:
                     append_rows(indirect_only_rows("state", budget, train_seed, eval_seed, False, stc["params"], stc["measurement"]))
                 else:
-                    arm = make_state(fg, train_seed)
+                    factory = lambda: make_state(fg, train_seed)
                     print(f"run state train{train_seed} eval{eval_seed} budget{budget}", flush=True)
+                    arm = factory()
                     sc = score_curves(arm, refs)
-                    append_rows([dict(method="state", budget_ms=budget, train_seed=train_seed, eval_seed=eval_seed, frame=fr, error=sc[fr], achieved_ms=stc["measurement"]["wall_ms"], params=json.dumps(stc["params"]), fit=True) for fr in SCORE_FRAMES])
                     del arm
                     gc.collect()
+                    eval_ms = measure_episode_wall(factory)
+                    append_rows([dict(method="state", budget_ms=budget, train_seed=train_seed, eval_seed=eval_seed, frame=fr, error=sc[fr], achieved_ms=stc["measurement"]["wall_ms"], eval_wall_ms=float(eval_ms), params=json.dumps(stc["params"]), fit=True) for fr in SCORE_FRAMES])
                 mc = bc["memory"]
                 if not mc["fit"]:
                     append_rows(indirect_only_rows("memory", budget, train_seed, eval_seed, False, mc["params"], mc["measurement"]))
                 else:
-                    arm = make_memory(fg, train_seed, mc["params"]["paths"], forget=forget)
+                    factory = lambda: make_memory(fg, train_seed, mc["params"]["paths"], forget=forget)
                     print(f"run memory train{train_seed} eval{eval_seed} budget{budget} paths{mc['params']['paths']} g{forget}", flush=True)
+                    arm = factory()
                     sc = score_curves(arm, refs)
-                    append_rows([dict(method="memory", budget_ms=budget, train_seed=train_seed, eval_seed=eval_seed, frame=fr, error=sc[fr], achieved_ms=mc["measurement"]["wall_ms"], params=json.dumps({**mc["params"], "forget": forget}), fit=True) for fr in SCORE_FRAMES])
                     del arm
                     gc.collect()
+                    eval_ms = measure_episode_wall(factory)
+                    append_rows([dict(method="memory", budget_ms=budget, train_seed=train_seed, eval_seed=eval_seed, frame=fr, error=sc[fr], achieved_ms=mc["measurement"]["wall_ms"], eval_wall_ms=float(eval_ms), params=json.dumps({**mc["params"], "forget": forget}), fit=True) for fr in SCORE_FRAMES])
         del refs
         gc.collect()
     with open(R / "outputs/reset_reference_noise.json", "w") as f:
@@ -418,6 +444,7 @@ def load_rows():
             r["frame"] = int(r["frame"])
             r["error"] = float(r["error"]) if r["error"] not in ("", "nan") else np.nan
             r["achieved_ms"] = float(r["achieved_ms"])
+            r["eval_wall_ms"] = float(r["eval_wall_ms"]) if r.get("eval_wall_ms") not in (None, "") else np.nan
             r["fit"] = r["fit"] == "True"
             rows.append(r)
     return rows
@@ -565,14 +592,34 @@ def finish(calib, forget_info):
     for budget in BUDGETS:
         bc = calib["budgets"][str(int(budget))]
         utilization[str(int(budget))] = {m: dict(params=bc[m]["params"], achieved_ms=bc[m]["measurement"]["wall_ms"], fraction_of_budget=bc[m]["measurement"]["wall_ms"] / budget, fit=bc[m]["fit"]) for m in ("path_tracing", "sharc", "state", "memory")}
+        sh = bc["sharc"]
+        trials = dict(sh.get("trials", {}).get("spp", {}))
+        trials.update(sh.get("trials", {}).get("spp_extended64", {}))
+        one = trials.get("1.0") or trials.get("1")
+        if one is not None:
+            utilization[str(int(budget))]["sharc"]["scored_indirect_equivalent_ms"] = one["wall_ms"]
+            utilization[str(int(budget))]["sharc"]["scored_indirect_fraction_of_budget"] = one["wall_ms"] / budget
+
+    eval_timing_vals = {}
+    seen_eval_runs = set()
+    for r in rows:
+        ts_key = 0 if r["method"] in ("path_tracing", "sharc") else r["train_seed"]
+        key = (r["method"], r["budget_ms"], ts_key, r["eval_seed"])
+        if key in seen_eval_runs or not np.isfinite(r.get("eval_wall_ms", np.nan)):
+            continue
+        seen_eval_runs.add(key)
+        gkey = f'{r["method"]}_{int(r["budget_ms"])}ms'
+        eval_timing_vals.setdefault(gkey, []).append(float(r["eval_wall_ms"]))
+    eval_timing = {k: dict(mean_ms=float(np.mean(v)), min_ms=float(np.min(v)), max_ms=float(np.max(v)), n=len(v)) for k, v in eval_timing_vals.items()}
+
     summary = dict(
-        calibration=str(R / "outputs/reset_calib.json"), forget=forget_info, budget_utilization=utilization,
-        min_reported_error=min_error, reference_noise_raw_max=noise_max_raw, reference_noise_scaled_to_4096_max=noise_max_scaled,
+        calibration=str(R / "outputs/reset_calib.json"), forget=forget_info, budget_utilization=utilization, eval_scene_wall_ms=eval_timing,
+        min_reported_error=min_error, reference_noise_raw_max=noise_max_raw, reference_noise_scaled_to_reference_max=noise_max_scaled,
         reference_noise_raw_at_least_3x_smaller=bool(np.isfinite(min_error) and noise_max_raw <= min_error / 3),
         reference_noise_scaled_at_least_3x_smaller=bool(np.isfinite(min_error) and noise_max_scaled <= min_error / 3),
         noise_by_frame=noise_by_frame,
         point_wins=point_summary,
-        note="raw noise is rel(I2@4096,I@16384); scaled noise divides by five because the independent repeat has one quarter as many samples as the reference, so raw noise is approximately noise(I2)+noise(I)=5x the noise in the reference itself",
+        note="raw noise is rel(I2@4096,I@16384); scaled noise divides by five because the independent repeat has one quarter as many samples as the reference, so raw noise is approximately noise(I2)+noise(I)=5x the noise in the reference itself. In SHaRC mode 1 the extra spp affects only unscored direct light; scored_indirect_equivalent_ms is wall time at spp=1 for the same tile. Fractional path-tracing spp has warp-quantized cost, so its quality-per-ms is conservative.",
     )
     with open(R / "outputs/reset_summary.json", "w") as f:
         json.dump(summary, f, indent=2)
