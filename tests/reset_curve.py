@@ -6,7 +6,7 @@ Long script with resumable artifacts:
 - outputs/reset_curve.csv: one row per method/eval-seed/train-seed/budget/frame
 - outputs/reset_curve.png, outputs/reset_verdict.csv, outputs/reset_summary.json
 """
-import sys, os, csv, json, time, gc, subprocess
+import sys, os, csv, json, time, gc, subprocess, atexit
 from pathlib import Path
 R = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(R / "src"))
@@ -27,7 +27,8 @@ BUDGETS = [3.0, 6.0, 12.0]
 REF_SPP, REF_NOISE_SPP = 16384, 4096
 WARM, TIMED, CAL_FRAME = 150, 60, 30
 FORGET_VALUES = [1.0, 0.95, 0.9, 0.8]
-CALIB_VERSION = 7
+CALIB_VERSION = 8
+FORGET_VERSION = 2
 OUTCSV = R / "outputs/reset_curve.csv"
 FIELDS = ["method", "budget_ms", "train_seed", "eval_seed", "frame", "error", "achieved_ms", "params", "fit"]
 
@@ -92,13 +93,15 @@ def time_wall(arm, frame=CAL_FRAME):
 
 
 def make_pt(fg, spp):
-    return A.FleetPT(fg, dict(render=dict(spp=int(spp), max_bounce=48, rr_start=5)))
+    # fleet.slang supports fractional spp by stochastically adding the fractional part;
+    # this is how path tracing can actually spend a non-integer sample budget.
+    return A.FleetPT(fg, dict(render=dict(spp=float(spp), max_bounce=48, rr_start=5)))
 
 
-def make_sharc(fg, tile):
+def make_sharc(fg, tile, spp=1.0):
     c = dict(SHARC_TUNED)
     c["tile"] = int(tile)
-    return A.FleetSharc(fg, dict(render=dict(spp=1, max_bounce=48, rr_start=5), sharc=c))
+    return A.FleetSharc(fg, dict(render=dict(spp=float(spp), max_bounce=48, rr_start=5), sharc=c))
 
 
 def make_memory(fg, train_seed, paths, forget=1.0):
@@ -135,6 +138,43 @@ def largest_fitting(evaluate, lo, hi, budget):
     return dict(value=lo, measurement=cache[lo], trials={str(k): v for k, v in cache.items()}), cache
 
 
+def largest_fitting_real(evaluate, lo, hi, budget, iterations=10):
+    """Largest real-valued parameter in [lo,hi] whose median repeated wall time is within budget*1.05."""
+    limit = budget * 1.05
+    cache = {}
+
+    def ev(x):
+        x = float(x)
+        if x not in cache:
+            cache[x] = evaluate(x)
+        return cache[x]
+
+    if ev(lo)["wall_ms"] > limit:
+        return None, cache
+    if ev(hi)["wall_ms"] <= limit:
+        return dict(value=hi, measurement=cache[hi], endpoint=True, trials={str(k): v for k, v in cache.items()}), cache
+    for _ in range(iterations):
+        mid = (lo + hi) / 2
+        if ev(mid)["wall_ms"] <= limit:
+            lo = mid
+        else:
+            hi = mid
+    # Re-use the cached final measurement; all evaluations are already medians of three repetitions.
+    return dict(value=lo, measurement=cache[lo], endpoint=False, trials={str(k): v for k, v in cache.items()}), cache
+
+
+def median_timed_runs(arm, reset_memory=False, repetitions=3):
+    """Median of full warm+timed measurements, reducing host-sync noise at budget boundaries."""
+    reps = []
+    for _ in range(repetitions):
+        if reset_memory and hasattr(arm, "reset_memory"):
+            arm.reset_memory()
+        reps.append(time_wall(arm))
+    med = dict(sorted(reps, key=lambda x: x["wall_ms"])[len(reps) // 2])
+    med["repetition_wall_ms"] = [x["wall_ms"] for x in reps]
+    return med
+
+
 def calibrate():
     """Calibrate once on seed 4242 frame 30. Method parameters are architecture-dependent, not weight-dependent."""
     print("calibrating equal-time parameters", flush=True)
@@ -157,53 +197,69 @@ def calibrate():
         if paths not in mem_cache:
             mem_probe.set_paths(paths)
             # Hybrid Vulkan/CUDA wall time has a few tenths of a millisecond of host noise even
-            # after clock warm-up. Repeat the full 30+60-frame measurement and take the median
+            # after clock warm-up. Repeat the full warm+timed measurement and take the median
             # run; otherwise bisection can invent impossible one-path discontinuities at the boundary.
-            reps = []
-            for _ in range(3):
-                # Calibration must time the same finite-memory regime as the 64-frame reset
-                # experiment, not an unbounded accumulation inherited from earlier bisection trials.
-                mem_probe.reset_memory()
-                reps.append(time_wall(mem_probe))
-            med = sorted(reps, key=lambda x: x["wall_ms"])[1]
-            med = dict(med)
-            med["repetition_wall_ms"] = [x["wall_ms"] for x in reps]
-            mem_cache[paths] = med
+            # Calibration must time the same finite-memory regime as the 64-frame reset experiment.
+            mem_cache[paths] = median_timed_runs(mem_probe, reset_memory=True)
         return mem_cache[paths]
 
     # State is fixed-cost: either it fits or it does not. Repeat because the hybrid pipeline's
     # host synchronization cost varies by a few tenths of a millisecond even when the GPU is empty.
     st_probe = make_state(fg, 0)
-    state_reps = [time_wall(st_probe) for _ in range(3)]
-    state_time = dict(sorted(state_reps, key=lambda x: x["wall_ms"])[1])
-    state_time["repetition_wall_ms"] = [x["wall_ms"] for x in state_reps]
+    state_time = median_timed_runs(st_probe)
 
     pt_cache = {}
     def pt_eval(spp):
-        spp = int(spp)
+        spp = float(spp)
         if spp not in pt_cache:
-            pt_cache[spp] = time_wall(make_pt(fg, spp))
+            arm = make_pt(fg, spp)
+            pt_cache[spp] = median_timed_runs(arm)
+            del arm
+            gc.collect()
         return pt_cache[spp]
 
     for budget in BUDGETS:
         b = {}
-        pt, ptc = largest_fitting(pt_eval, 1, 4, budget)
-        b["path_tracing"] = dict(fit=pt is not None, params=dict(spp=pt["value"]) if pt else {}, measurement=pt["measurement"] if pt else ptc[1], trials=pt.get("trials", {}) if pt else {})
-        # SHaRC: spp stays 1 (it only affects direct light in mode 1); use the smallest tile that fits.
-        sharc_trials = {}
+        # Path tracing: continuous spp above the one-sample minimum, because fleet.slang
+        # explicitly supports a stochastic fractional part. hi=8 is a safety cap, not a target.
+        pt, ptc = largest_fitting_real(pt_eval, 1.0, 8.0, budget)
+        b["path_tracing"] = dict(fit=pt is not None, params=dict(spp=pt["value"]) if pt else dict(spp=1.0), measurement=pt["measurement"] if pt else ptc[1.0], trials=pt.get("trials", {}) if pt else {})
+
+        # SHaRC: tile is the only knob that changes indirect-cache quality, so first use the
+        # smallest tile that fits at spp=1. Then spend leftover time on direct-light spp, as
+        # instructed; this does not change the scored indirect cache quality.
+        sharc_tile_trials = {}
+        sharc_probe = None
         sharc_choice = None
         for tile in (1, 2, 4, 8, 16):
-            x = make_sharc(fg, tile)
-            m = time_wall(x)
-            sharc_trials[str(tile)] = m
-            del x
-            gc.collect()
+            probe = make_sharc(fg, tile, 1.0)
+            m = median_timed_runs(probe)
+            sharc_tile_trials[str(tile)] = m
             if m["wall_ms"] <= budget * 1.05:
-                sharc_choice = dict(tile=tile, measurement=m)
+                sharc_probe = probe
+                sharc_choice = dict(tile=tile, spp1_measurement=m)
                 break
-        b["sharc"] = dict(fit=sharc_choice is not None, params=dict(tile=sharc_choice["tile"]) if sharc_choice else {}, measurement=sharc_choice["measurement"] if sharc_choice else sharc_trials["1"], trials=sharc_trials)
+            del probe
+            gc.collect()
+        if sharc_choice is None:
+            b["sharc"] = dict(fit=False, params=dict(tile=1, spp=1.0), measurement=sharc_tile_trials["1"], trials=dict(tile=sharc_tile_trials))
+        else:
+            sh_spp_cache = {}
+            def sharc_spp_eval(spp):
+                spp = float(spp)
+                if spp not in sh_spp_cache:
+                    sharc_probe.r["spp"] = spp
+                    sh_spp_cache[spp] = median_timed_runs(sharc_probe)
+                return sh_spp_cache[spp]
+            shs, _ = largest_fitting_real(sharc_spp_eval, 1.0, 64.0, budget, iterations=10)
+            params = dict(tile=sharc_choice["tile"], spp=shs["value"] if shs else 1.0)
+            meas = shs["measurement"] if shs else sharc_choice["spp1_measurement"]
+            b["sharc"] = dict(fit=True, params=params, measurement=meas, trials=dict(tile=sharc_tile_trials, spp={str(k): v for k, v in sh_spp_cache.items()}))
+            del sharc_probe
+            gc.collect()
+
         mem, memc = largest_fitting(mem_eval, 1, 4096, budget)
-        b["memory"] = dict(fit=mem is not None, params=dict(paths=mem["value"], spp=1) if mem else {}, measurement=mem["measurement"] if mem else memc[1], trials=mem.get("trials", {}) if mem else {})
+        b["memory"] = dict(fit=mem is not None, params=dict(paths=mem["value"], spp=1) if mem else dict(paths=1, spp=1), measurement=mem["measurement"] if mem else memc[1], trials=mem.get("trials", {}) if mem else {})
         b["state"] = dict(fit=state_time["wall_ms"] <= budget * 1.05, params=dict(spp=1), measurement=state_time)
         out["budgets"][str(int(budget))] = b
         print(f"budget {budget}: " + json.dumps({k: dict(fit=v["fit"], params=v["params"], wall=v["measurement"]["wall_ms"]) for k, v in b.items()}), flush=True)
@@ -264,7 +320,7 @@ def tune_forget(fg4242, refs4242, paths):
     outp = R / "outputs/reset_forget.json"
     if outp.exists():
         old = json.load(open(outp))
-        if old.get("version") == CALIB_VERSION and old.get("paths") == paths:
+        if old.get("forget_version") == FORGET_VERSION and old.get("version") == CALIB_VERSION and old.get("paths") == paths:
             print(f"using cached forget factor {old['forget']}", flush=True)
             return old
     rows = []
@@ -279,10 +335,13 @@ def tune_forget(fg4242, refs4242, paths):
             del arm
             gc.collect()
         mean_error = float(np.mean([x["mean_error"] for x in per_train]))
-        rows.append(dict(forget=g, mean_error=mean_error, per_train=per_train))
-        print(f"forget {g}: mean error {mean_error:.6f}", flush=True)
-    best = min(rows, key=lambda x: x["mean_error"])
-    out = dict(version=CALIB_VERSION, paths=paths, forget=best["forget"], objective="mean error over training seeds 0,1,2 and frames 1,2,4,8,16,32,63 on eval seed 4242 at the 6 ms path count", rows=rows)
+        # The plotted quantity is log error. Use mean log error rather than mean error so one
+        # heavy-tailed dark-room frame cannot silently choose g; all seven score frames count equally.
+        mean_log_error = float(np.mean([np.mean(np.log10(np.maximum(np.array(list(x["errors"].values())), 1e-30))) for x in per_train]))
+        rows.append(dict(forget=g, mean_error=mean_error, mean_log_error=mean_log_error, per_train=per_train))
+        print(f"forget {g}: mean log10 error {mean_log_error:.6f} (mean error {mean_error:.6f})", flush=True)
+    best = min(rows, key=lambda x: x["mean_log_error"])
+    out = dict(version=CALIB_VERSION, forget_version=FORGET_VERSION, paths=paths, forget=best["forget"], objective=f"mean log10 error over training seeds 0,1,2 and frames 1,2,4,8,16,32,63 on eval seed 4242 at tuning path count {paths}", rows=rows)
     with open(outp, "w") as f:
         json.dump(out, f, indent=2)
     return out
@@ -314,7 +373,7 @@ def run_all(calib, forget):
                 if method == "path_tracing":
                     arm = make_pt(fg, mc["params"]["spp"])
                 else:
-                    arm = make_sharc(fg, mc["params"]["tile"])
+                    arm = make_sharc(fg, mc["params"]["tile"], mc["params"].get("spp", 1.0))
                 print(f"run {method} eval{eval_seed} budget{budget} params{mc['params']}", flush=True)
                 sc = score_curves(arm, refs)
                 rows = [dict(method=method, budget_ms=budget, train_seed=0, eval_seed=eval_seed, frame=fr, error=sc[fr], achieved_ms=mc["measurement"]["wall_ms"], params=json.dumps(mc["params"]), fit=True) for fr in SCORE_FRAMES]
@@ -400,11 +459,13 @@ def finish(calib, forget_info):
             per_train = {}
             for ts in TRAIN_SEEDS:
                 entry = dict((m, means.get((m, budget, ts, frame), {}).get("mean", np.nan)) for m in ("memory", "sharc", "state", "path_tracing"))
+                entry["nfit"] = dict((m, means.get((m, budget, ts, frame), {}).get("nfit", 0)) for m in ("memory", "sharc", "state", "path_tracing"))
                 entry["win"] = bool(np.isfinite(entry["memory"]) and np.isfinite(entry["sharc"]) and np.isfinite(entry["state"]) and entry["memory"] <= 0.9 * entry["sharc"] and entry["memory"] <= 0.9 * entry["state"])
                 if not np.isfinite(entry["memory"]):
-                    entry["status"] = "memory_does_not_fit"
+                    entry["status"] = "memory_does_not_fit" if entry["nfit"]["memory"] == 0 else "memory_nan_error"
                 elif not np.isfinite(entry["sharc"]) or not np.isfinite(entry["state"]):
-                    entry["status"] = "comparison_does_not_fit"
+                    bad = [m for m in ("sharc", "state") if not np.isfinite(entry[m])]
+                    entry["status"] = "comparison_does_not_fit" if any(entry["nfit"][m] == 0 for m in bad) else "comparison_nan_error"
                 else:
                     entry["status"] = "win" if entry["win"] else "loss"
                 per_train[ts] = entry
@@ -419,12 +480,34 @@ def finish(calib, forget_info):
         for r in verdict_rows:
             w.writerow(r)
 
+    # Also report the stricter per-eval-seed form of the same 10% rule. The headline
+    # point_win above uses eval-seed means; this file shows whether any individual eval seed disagrees.
+    per_eval_rows = []
+    for budget in BUDGETS:
+        for frame in SCORE_FRAMES:
+            for ts in TRAIN_SEEDS:
+                for es in EVAL_SEEDS:
+                    got = {}
+                    fits = {}
+                    for m in ("memory", "sharc", "state", "path_tracing"):
+                        hit = [r for r in rows if r["method"] == m and r["budget_ms"] == budget and r["frame"] == frame and r["train_seed"] == ts and r["eval_seed"] == es]
+                        got[m] = hit[0]["error"] if hit else np.nan
+                        fits[m] = bool(hit[0]["fit"]) if hit else False
+                    win = bool(np.isfinite(got["memory"]) and np.isfinite(got["sharc"]) and np.isfinite(got["state"]) and got["memory"] <= 0.9 * got["sharc"] and got["memory"] <= 0.9 * got["state"])
+                    per_eval_rows.append(dict(budget_ms=budget, frame=frame, train_seed=ts, eval_seed=es, memory=got["memory"], sharc=got["sharc"], state=got["state"], path_tracing=got["path_tracing"], win=win))
+    with open(R / "outputs/reset_verdict_by_eval.csv", "w", newline="") as f:
+        fields = ["budget_ms", "frame", "train_seed", "eval_seed", "memory", "sharc", "state", "path_tracing", "win"]
+        w = csv.DictWriter(f, fields)
+        w.writeheader()
+        for r in per_eval_rows:
+            w.writerow(r)
+
     finite = [r["error"] for r in rows if np.isfinite(r["error"]) and r["fit"]]
     min_error = min(finite) if finite else np.nan
     noise = json.load(open(R / "outputs/reset_reference_noise.json")) if (R / "outputs/reset_reference_noise.json").exists() else {}
     flat_noise = [float(v) for per in noise.values() for v in per.values()]
     noise_max_raw = max(flat_noise) if flat_noise else np.nan
-    # I2 has 1024 samples while I has 4096. For independent Monte Carlo noise, MSE scales as 1/spp, so the noise in I is approximately raw/4.
+    # I2 has 4096 samples while I has 16384. For independent Monte Carlo noise, MSE scales as 1/spp, so rel(I2,I) is approximately 5x the noise in I itself.
     noise_max_scaled = noise_max_raw / 5 if flat_noise else np.nan
     noise_by_frame = {}
     for frame in SCORE_FRAMES:
@@ -478,8 +561,12 @@ def finish(calib, forget_info):
     for r in verdict_rows:
         key = f"{int(r['budget_ms'])}ms_f{r['frame']}"
         point_summary[key] = bool(r["point_win"])
+    utilization = {}
+    for budget in BUDGETS:
+        bc = calib["budgets"][str(int(budget))]
+        utilization[str(int(budget))] = {m: dict(params=bc[m]["params"], achieved_ms=bc[m]["measurement"]["wall_ms"], fraction_of_budget=bc[m]["measurement"]["wall_ms"] / budget, fit=bc[m]["fit"]) for m in ("path_tracing", "sharc", "state", "memory")}
     summary = dict(
-        calibration=str(R / "outputs/reset_calib.json"), forget=forget_info,
+        calibration=str(R / "outputs/reset_calib.json"), forget=forget_info, budget_utilization=utilization,
         min_reported_error=min_error, reference_noise_raw_max=noise_max_raw, reference_noise_scaled_to_4096_max=noise_max_scaled,
         reference_noise_raw_at_least_3x_smaller=bool(np.isfinite(min_error) and noise_max_raw <= min_error / 3),
         reference_noise_scaled_at_least_3x_smaller=bool(np.isfinite(min_error) and noise_max_scaled <= min_error / 3),
@@ -492,7 +579,56 @@ def finish(calib, forget_info):
     print(json.dumps(summary, indent=2), flush=True)
 
 
+def calibrate_sharc12_extended():
+    """Extend only the 12 ms SHaRC spp bisection after the initial safety cap (16) proved to be an interior-quality endpoint."""
+    acquire_process_lock()
+    path = R / "outputs/reset_calib.json"
+    calib = json.load(open(path))
+    if calib.get("version") != CALIB_VERSION:
+        raise RuntimeError(f"calibration version {calib.get('version')} != {CALIB_VERSION}")
+    fg = F.FleetGPU(W, RES).load(F.Fleet(W, TEP, 4242))
+    warm = make_sharc(fg, 1, 1.0)
+    A.run(warm, [CAL_FRAME] * 400)
+    del warm
+    gc.collect()
+    probe = make_sharc(fg, 1, 1.0)
+    cache = {}
+    def ev(spp):
+        spp = float(spp)
+        if spp not in cache:
+            probe.r["spp"] = spp
+            cache[spp] = median_timed_runs(probe)
+        return cache[spp]
+    shs, _ = largest_fitting_real(ev, 1.0, 64.0, 12.0, iterations=10)
+    bc = calib["budgets"]["12"]["sharc"]
+    bc["params"] = dict(tile=1, spp=shs["value"])
+    bc["measurement"] = shs["measurement"]
+    bc.setdefault("trials", {})["spp_extended64"] = {str(k): v for k, v in cache.items()}
+    bc["endpoint_extended"] = bool(shs.get("endpoint"))
+    with open(path, "w") as f:
+        json.dump(calib, f, indent=2)
+    print(json.dumps(bc["params"] | {"wall_ms": bc["measurement"]["wall_ms"], "endpoint": bc["endpoint_extended"]}, indent=2), flush=True)
+
+
+def acquire_process_lock():
+    """Prevent overlapping reset_curve processes; simultaneous instances once corrupted the output stream."""
+    lock = R / "outputs/reset_curve.lock"
+    if lock.exists():
+        try:
+            pid = int(lock.read_text().strip())
+            os.kill(pid, 0)
+            if pid != os.getpid():
+                raise RuntimeError(f"another reset_curve.py process is already running (pid {pid})")
+        except ProcessLookupError:
+            pass
+        except ValueError:
+            pass
+    lock.write_text(str(os.getpid()))
+    atexit.register(lambda: lock.unlink() if lock.exists() and lock.read_text().strip() == str(os.getpid()) else None)
+
+
 def main():
+    acquire_process_lock()
     t0 = time.time()
     calib_path = R / "outputs/reset_calib.json"
     if calib_path.exists() and "--force-calib" not in sys.argv:
@@ -507,7 +643,16 @@ def main():
     # References and forgetting validation are on seed 4242 only. This uses the 6 ms memory configuration.
     fg4242 = F.FleetGPU(W, RES).load(F.Fleet(W, TEP, 4242))
     refs4242, noise4242 = refs_for(4242)
-    paths6 = calib["budgets"]["6"]["memory"].get("params", {}).get("paths", 1)
+    mem6 = calib["budgets"]["6"]["memory"]
+    if mem6["fit"]:
+        paths6 = mem6["params"]["paths"]
+    elif calib["budgets"]["12"]["memory"]["fit"]:
+        # This fallback is not expected on the GB10; if it ever happens, say so explicitly
+        # rather than silently tuning the forgetting factor for a one-path memory.
+        paths6 = calib["budgets"]["12"]["memory"]["params"]["paths"]
+        print("WARNING: memory does not fit 6 ms; tuning forget at the 12 ms path count", flush=True)
+    else:
+        raise RuntimeError("memory fits neither the 6 ms nor 12 ms budget; cannot tune forgetting factor meaningfully")
     forget_info = tune_forget(fg4242, refs4242, paths6)
     del fg4242, refs4242
     gc.collect()
@@ -518,6 +663,9 @@ def main():
 
 if __name__ == "__main__":
     if "--calibrate-only" in sys.argv:
+        acquire_process_lock()
         calibrate()
+    elif "--calibrate-sharc12" in sys.argv:
+        calibrate_sharc12_extended()
     else:
         main()
