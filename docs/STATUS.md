@@ -25,3 +25,7 @@ Task 1: PASS (required ranges: state 0.022-0.032, memory 32k 0.015-0.023 and at 
 Task 2: ran tests/tune_baselines.py: 3 path-tracing trials plus 64 SHaRC trials, each 200 repetitions of frame 30 with 48-bounce settings and uncontaminated GPU timing.
 Task 2 numbers: best SHaRC mode 1 voxel 0.3 tile 1 accum 30 jitter 0 error 0.017433, brightness 0.950, 5.518 ms; voxel/tile/accum neighbours were worse (tile 1 is the hard one-update-sample-per-pixel minimum). Mode 0 best error 1.160905, brightness 0.873 (outside range). PT 1/4/16 spp errors 8.307/3.480/1.203 at 4.72/16.50/63.73 ms.
 Task 2: PASS, but the static-frame tuned SHaRC error is already close to Task-1 memory at 32k (0.0180), so the equal-time reset comparison is decisive and no comparison claim is made yet.
+
+Task 3: created src/rtgi/memory_arm.py and tests/check_memory_arm.py; ran the PyTorch memory renderer for 3 frames at frame 30 with 6144 context paths per room per frame.
+Task 3 numbers: memory error 0.017132 versus Task-1 32k target 0.0180 (4.8% difference); context off 0.028053 versus the same model's state-only 0.0280 (0.19% difference); memory brightness 0.988.
+Task 3: PASS.
