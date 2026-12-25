@@ -1,0 +1,27 @@
+{
+ "jitter": {
+  "sample offset": 0.0008809251594357193,
+  "x flipped": 0.001682967646047473,
+  "y flipped": 0.0017817214829847217,
+  "both flipped": 0.0032234438695013523,
+  "zero": 0.0013055927120149136
+ },
+ "motion_axes": {
+  "x right, y down": 0.009702121373265982,
+  "x flipped": 0.012238672934472561,
+  "y flipped": 0.020072276704013348
+ },
+ "matrices": {
+  "exact motion of the reflection": 0.017929431051015854,
+  "hit distance + matrices": 0.017352531664073467,
+  "hit distance + matrices, camera along -z": 0.017352531664073467,
+  "hit distance + transposed matrices": 0.022628960199654102,
+  "no specular guide": 0.03115586470812559
+ },
+ "upscaling": {
+  "relmse": 0.006554482504725456,
+  "input_relmse_nearest": 1.5591695308685303
+ },
+ "passed": true,
+ "failures": []
+}

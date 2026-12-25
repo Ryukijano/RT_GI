@@ -1,0 +1,15 @@
+# Status 25 Dec 2026
+- Done: renderer (validated), fleet of 256 robot worlds, SHaRC arm, OptiX + DLSS-RR shims, training-sample pass (checked).
+- Blind-corner go/no-go passed: hidden person shifts wall brightness 10-27 % (>140x camera noise).
+- State-conditioned network on unseen rooms: bounced-light relMSE 0.036 (reference floor 0.008). Not new in kind (Active Exploration 2022).
+- Best SHaRC (primary lookup) on the same rooms: 0.083.
+- Testing now: voxels that solve a small learned-basis least-squares "attention memory" (tests/proto_voxel.py).
+- Prior-art search: nothing found for that exact mechanism (not proof of novelty). Close: SH voxels, BMFR regression, neural light grids, ALPaCA/R2D2 closed-form heads.
+- Never measured yet: network inference cost in the renderer, moving-light lag, task-level (robot braking) result.
+- Voxel memory result (tests/proto_voxel2.py, 256 unseen rooms, offline, same samples/voxels, relMSE average -> learned d=7):
+  2k samples/room 0.74 -> 0.69; 8k 0.34 -> 0.29; 32k 0.170 -> 0.127. First run (proto_voxel.py, narrow voxel range, strong ridge) showed no gain.
+  One seed, ~1100 training steps, not timed, not in the renderer.
+- Room memory (tests/proto_room.py, outputs/room_*.txt, 256 unseen rooms seed 4242, one training seed, offline):
+  state-only 0.0267; state+closed-form memory 0.0246 @8k, 0.0190 @32k, 0.0167 @131k samples/room.
+- Checked 2510.18189, RADIANT, RenderFormer++, LightFormer (abstract/project level): none adapts from traced samples at run time without gradient steps. Search was cut short.
+- Open: tune SHaRC (voxel 0.4-1.5, tile 1, longer accumulation, warm-up) on the same rooms before any comparison; memory.slang in renderer; inference cost; match max bounces (8 vs 48 vs 32).

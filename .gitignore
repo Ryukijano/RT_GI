@@ -1,0 +1,6 @@
+.venv/
+external/
+outputs/
+src/denoise_dlssrr/logs/
+__pycache__/
+*.so

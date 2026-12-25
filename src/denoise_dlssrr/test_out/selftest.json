@@ -1,0 +1,143 @@
+{
+ "quality": {
+  "resolution": [
+   960,
+   540
+  ],
+  "input_relmse": {
+   "static": 1.5113682746887207,
+   "moving": 1.5040454864501953
+  },
+  "mean_of_static_frames_relmse": 0.046856727451086044,
+  "motion_px_per_frame": 1.940430760383606,
+  "previous - current": {
+   "relmse": {
+    "static": 0.005326259881258011,
+    "moving": 0.0065554664470255375
+   },
+   "mean_ratio": {
+    "static": 1.0073974132537842,
+    "moving": 1.009214997291565
+   }
+  },
+  "current - previous": {
+   "relmse": {
+    "static": 0.005326259881258011,
+    "moving": 0.011955928755924106
+   },
+   "mean_ratio": {
+    "static": 1.0073974132537842,
+    "moving": 1.0035557746887207
+   }
+  },
+  "zero": {
+   "relmse": {
+    "static": 0.005326259881258011,
+    "moving": 0.009966262150555849
+   },
+   "mean_ratio": {
+    "static": 1.0073974132537842,
+    "moving": 1.0014609098434448
+   }
+  }
+ },
+ "capabilities": {
+  "available": 1,
+  "needs_updated_driver": 0,
+  "min_driver_major": 535,
+  "min_driver_minor": 101,
+  "feature_init_result": 1,
+  "get_available": 1,
+  "get_needs_driver": 1,
+  "get_init_result": 1
+ },
+ "timing": [
+  {
+   "render": [
+    960,
+    540
+   ],
+   "output": [
+    960,
+    540
+   ],
+   "preset": "default",
+   "median_ms": 2.3626400232315063,
+   "min_ms": 2.2800960540771484,
+   "p90_ms": 2.657788872718811,
+   "wall_median_ms": 2.3695430010557175,
+   "vram_mb": 101.102012,
+   "gpu_was_free": true
+  },
+  {
+   "render": [
+    960,
+    540
+   ],
+   "output": [
+    960,
+    540
+   ],
+   "preset": "D",
+   "median_ms": 2.3623839616775513,
+   "min_ms": 2.3047358989715576,
+   "p90_ms": 2.410233497619629,
+   "wall_median_ms": 2.3682229965925217,
+   "vram_mb": 110.496406,
+   "gpu_was_free": true
+  },
+  {
+   "render": [
+    1920,
+    1080
+   ],
+   "output": [
+    1920,
+    1080
+   ],
+   "preset": "default",
+   "median_ms": 8.529504299163818,
+   "min_ms": 8.476799964904785,
+   "p90_ms": 9.006742191314698,
+   "wall_median_ms": 8.535478502511978,
+   "vram_mb": 384.213724,
+   "gpu_was_free": true
+  },
+  {
+   "render": [
+    1920,
+    1080
+   ],
+   "output": [
+    1920,
+    1080
+   ],
+   "preset": "D",
+   "median_ms": 8.585536003112793,
+   "min_ms": 8.145376205444336,
+   "p90_ms": 8.951414775848388,
+   "wall_median_ms": 8.590822994709015,
+   "vram_mb": 424.893766,
+   "gpu_was_free": true
+  },
+  {
+   "render": [
+    960,
+    540
+   ],
+   "output": [
+    1920,
+    1080
+   ],
+   "preset": "default",
+   "median_ms": 3.0049281120300293,
+   "min_ms": 2.984287977218628,
+   "p90_ms": 3.0647102832794193,
+   "wall_median_ms": 3.010219991207123,
+   "vram_mb": 161.463004,
+   "gpu_was_free": true
+  }
+ ],
+ "passed": true,
+ "failures": []
+}

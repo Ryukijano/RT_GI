@@ -1,0 +1,217 @@
+{
+ "size": [
+  1920,
+  1080
+ ],
+ "noise_mean": 0.9991781711578369,
+ "static": {
+  "before": 26.909666061401367,
+  "TEMPORAL": {
+   "after": 0.040751807391643524,
+   "after_interior": 0.0423959344625473,
+   "flicker": 0.002678124699741602,
+   "brightness": 0.9076576232910156
+  },
+  "TEMPORAL, reset every frame": {
+   "after": 0.03830201178789139,
+   "after_interior": 0.03987981006503105,
+   "flicker": 0.0057730586268007755,
+   "brightness": 0.8986334800720215
+  },
+  "TEMPORAL_AOV": {
+   "after": 0.012810008600354195,
+   "after_interior": 0.013265636749565601,
+   "flicker": 0.00044881555368192494,
+   "brightness": 0.9307820796966553
+  },
+  "TEMPORAL_AOV, reset every frame": {
+   "after": 0.019762491807341576,
+   "after_interior": 0.020300302654504776,
+   "flicker": 0.012009769678115845,
+   "brightness": 0.9306445121765137
+  },
+  "HDR": {
+   "after": 0.023805808275938034,
+   "after_interior": 0.02348918654024601,
+   "flicker": 0.0120648592710495,
+   "brightness": 1.0125941038131714
+  },
+  "AOV": {
+   "after": 0.023805808275938034,
+   "after_interior": 0.02348918654024601,
+   "flicker": 0.0120648592710495,
+   "brightness": 1.0125941038131714
+  }
+ },
+ "pan": {
+  "before": 26.935588836669922,
+  "pixels_per_frame": [
+   6,
+   -3
+  ],
+  "TEMPORAL": {
+   "current - previous": {
+    "after": 0.04119857773184776,
+    "after_interior": 0.04235721379518509,
+    "flicker": 0.31052863597869873,
+    "brightness": 0.9077317714691162
+   },
+   "previous - current": {
+    "after": 0.051014214754104614,
+    "after_interior": 0.05147755146026611,
+    "flicker": 0.2561657428741455,
+    "brightness": 0.8984349370002747
+   },
+   "y sign flipped": {
+    "after": 0.04743686318397522,
+    "after_interior": 0.048383358865976334,
+    "flicker": 0.2817062735557556,
+    "brightness": 0.9040602445602417
+   },
+   "x sign flipped": {
+    "after": 0.05017848312854767,
+    "after_interior": 0.05073815584182739,
+    "flicker": 0.2637433707714081,
+    "brightness": 0.9003338813781738
+   },
+   "zero": {
+    "after": 0.04915647208690643,
+    "after_interior": 0.049942366778850555,
+    "flicker": 0.26803967356681824,
+    "brightness": 0.9043904542922974
+   },
+   "half length": {
+    "after": 0.0472908616065979,
+    "after_interior": 0.04829051345586777,
+    "flicker": 0.28415995836257935,
+    "brightness": 0.908351719379425
+   },
+   "1.5 x length": {
+    "after": 0.04789675399661064,
+    "after_interior": 0.04915878549218178,
+    "flicker": 0.26100096106529236,
+    "brightness": 0.9072921276092529
+   },
+   "reset every frame": {
+    "after": 0.03885001316666603,
+    "after_interior": 0.040033601224422455,
+    "flicker": 0.31531089544296265,
+    "brightness": 0.8991291522979736
+   }
+  },
+  "TEMPORAL_AOV": {
+   "current - previous": {
+    "after": 0.012816738337278366,
+    "after_interior": 0.01307985745370388,
+    "flicker": 0.48916107416152954,
+    "brightness": 0.929419755935669
+   },
+   "previous - current": {
+    "after": 0.8080141544342041,
+    "after_interior": 0.8301301002502441,
+    "flicker": 0.11500637233257294,
+    "brightness": 0.9407804012298584
+   },
+   "y sign flipped": {
+    "after": 0.477460116147995,
+    "after_interior": 0.4991137385368347,
+    "flicker": 0.205196812748909,
+    "brightness": 0.9365043640136719
+   },
+   "x sign flipped": {
+    "after": 0.7428044080734253,
+    "after_interior": 0.7675257921218872,
+    "flicker": 0.13861161470413208,
+    "brightness": 0.937993049621582
+   },
+   "zero": {
+    "after": 0.5847342610359192,
+    "after_interior": 0.5794529914855957,
+    "flicker": 0.06090477854013443,
+    "brightness": 0.9375991821289062
+   },
+   "half length": {
+    "after": 0.3236866593360901,
+    "after_interior": 0.3278466463088989,
+    "flicker": 0.12006799876689911,
+    "brightness": 0.9344881772994995
+   },
+   "1.5 x length": {
+    "after": 0.2835111618041992,
+    "after_interior": 0.3006991744041443,
+    "flicker": 0.11212039738893509,
+    "brightness": 0.9241137504577637
+   },
+   "reset every frame": {
+    "after": 0.019744079560041428,
+    "after_interior": 0.02017083950340748,
+    "flicker": 0.49600082635879517,
+    "brightness": 0.9306529760360718
+   }
+  },
+  "HDR": {
+   "after": 0.023024849593639374,
+   "after_interior": 0.023125886917114258,
+   "flicker": 0.5581231117248535,
+   "brightness": 1.0126620531082153
+  },
+  "AOV": {
+   "after": 0.023024849593639374,
+   "after_interior": 0.023125886917114258,
+   "flicker": 0.5581231117248535,
+   "brightness": 1.0126620531082153
+  }
+ },
+ "gpu_ms": {
+  "TEMPORAL": {
+   "median": 10.096672058105469,
+   "min": 9.663519859313965,
+   "p95": 10.673183631896972,
+   "wall_median": 10.106061,
+   "gpu_shared_with_other_processes": false
+  },
+  "TEMPORAL_AOV": {
+   "median": 23.9289608001709,
+   "min": 22.918527603149414,
+   "p95": 24.658061599731443,
+   "wall_median": 23.935847,
+   "gpu_shared_with_other_processes": false
+  },
+  "HDR": {
+   "median": 16.10425567626953,
+   "min": 15.985312461853027,
+   "p95": 17.078432083129883,
+   "wall_median": 16.111006,
+   "gpu_shared_with_other_processes": false
+  },
+  "AOV": {
+   "median": 16.082719802856445,
+   "min": 16.017471313476562,
+   "p95": 17.036409378051758,
+   "wall_median": 16.089646,
+   "gpu_shared_with_other_processes": false
+  }
+ },
+ "checks": {
+  "noise has mean 1 within 1 %": true,
+  "scene obeys current[y, x] == previous[y - flow_y, x - flow_x]": true,
+  "static TEMPORAL: error falls at least 100-fold": true,
+  "static TEMPORAL: history lowers flicker": true,
+  "static TEMPORAL_AOV: error falls at least 100-fold": true,
+  "static TEMPORAL_AOV: history lowers flicker": true,
+  "static HDR: error falls at least 100-fold": true,
+  "static AOV: error falls at least 100-fold": true,
+  "pan TEMPORAL: flow = current - previous has the lowest error of all flows": true,
+  "pan TEMPORAL: error falls at least 100-fold": true,
+  "pan TEMPORAL_AOV: flow = current - previous has the lowest error of all flows": true,
+  "pan TEMPORAL_AOV: error falls at least 100-fold": true,
+  "TEMPORAL: first frame after reset() equals that of a new denoiser": true,
+  "TEMPORAL: 100 x brighter input gives 100 x brighter output within 1 %": true,
+  "TEMPORAL_AOV: first frame after reset() equals that of a new denoiser": true,
+  "TEMPORAL_AOV: 100 x brighter input gives 100 x brighter output within 1 %": true,
+  "HDR: first frame after reset() equals that of a new denoiser": true,
+  "HDR: 100 x brighter input gives 100 x brighter output within 1 %": true,
+  "AOV: first frame after reset() equals that of a new denoiser": true,
+  "AOV: 100 x brighter input gives 100 x brighter output within 1 %": true
+ }
+}
