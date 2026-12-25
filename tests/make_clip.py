@@ -298,7 +298,7 @@ def segment_ml(t, u, assets):
     boxes = [
         (100, y, 390, y + 150, "scene state\nlamps • shape • person", CYAN),
         (520, y, 810, y + 150, "neural basis\nW₀(state)", ORANGE),
-        (940, y, 1230, y + 150, "traced rays\n2,688 / room / frame", PURPLE),
+        (940, y, 1230, y + 150, "rays at 12 ms\n2,688 / room / frame", PURPLE),
         (1360, y, 1740, y + 150, "memory correction\nW₀ + ΔW", GREEN),
     ]
     for x0, y0, x1, y1, label, col in boxes:
@@ -381,7 +381,7 @@ def segment_honest(t, u, assets):
     bullets = [
         ("3 ms/frame", "the learned renderer does not fit the budget at all; tuned SHaRC is the only usable method.", RED),
         ("6 ms/frame", "memory passes only one strict scoring point (frame 32); early frames do not beat the state network enough.", ORANGE),
-        ("frame 63", "a few near-black pixels dominate the relative-error mean; every method explodes, memory most of all.", PURPLE),
+        ("frame 63", "at 12 ms, a few near-black pixels dominate the relative-error mean; every method explodes, memory most of all.", PURPLE),
         ("static rooms", "converged static SHaRC is strong: 0.0174, essentially tied with the high-sample memory check (0.0171).", CYAN),
         ("scope", "simulation only. No real robot, no safety claim, and no claim to be first.", WHITE),
     ]
@@ -392,7 +392,7 @@ def segment_honest(t, u, assets):
         text(d, (140, yy + 20), head, 28, col, True)
         text(d, (380, yy + 18), body, 28, WHITE, False, width=1350)
     if u > .58:
-        text(d, (105, 900), "Narrow claim: at 12 ms/frame, memory buys cleaner bounced light after reset — but not robot warnings here.", 28, GREEN, True, width=1700)
+        text(d, (105, 900), "Narrow claim: at 12 ms/frame, memory improves bounced light after reset — not robot warnings here.", 28, GREEN, True, width=1700)
         text(d, (105, 970), "Physics + graphics + machine learning + statistics + robotics.  ALL IN SIMULATION.", 29, CYAN, True, width=1700)
     return im
 
