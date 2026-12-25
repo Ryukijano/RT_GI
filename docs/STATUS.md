@@ -13,3 +13,7 @@
   state-only 0.0267; state+closed-form memory 0.0246 @8k, 0.0190 @32k, 0.0167 @131k samples/room.
 - Checked 2510.18189, RADIANT, RenderFormer++, LightFormer (abstract/project level): none adapts from traced samples at run time without gradient steps. Search was cut short.
 - Open: tune SHaRC (voxel 0.4-1.5, tile 1, longer accumulation, warm-up) on the same rooms before any comparison; memory.slang in renderer; inference cost; match max bounces (8 vs 48 vs 32).
+
+Task 0: ran validate_renderer.py, check_ggx.py, check_records.py after baseline commit 024bccc.
+Task 0 numbers: validate_renderer ALL PASS; check_ggx 9/9 PASS lines, max renderer-quadrature difference about 0.001; check_records PASS indirect 0.9995, direct 1.0002.
+Task 0: PASS.
