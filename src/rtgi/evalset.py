@@ -2,6 +2,7 @@
 
 A set contains converged direct light ``D``, converged bounced light ``I``, a noisier repeat ``I2`` for the reference noise floor, and the pixel mask of visible surfaces.
 """
+
 from pathlib import Path
 import numpy as np
 import torch
@@ -19,7 +20,9 @@ def path(seed, frame=30):
 
 def _pixel_mask(fg, frame):
     """Visible-surface mask from one grid ordered records pass, one record per pixel."""
-    kern = gpu.kernels("records.slang", ["make_records"], dict(NV=1, SCENE_TEXTURES=0, TEX_LOD=0, NO_NEE=0))["make_records"]
+    kern = gpu.kernels("records.slang", ["make_records"], dict(NV=1, SCENE_TEXTURES=0, TEX_LOD=0, NO_NEE=0))[
+        "make_records"
+    ]
     n = fg.W * X * Y
     d = gpu.device()
     b = d.create_buffer(size=n * 96, struct_size=96, usage=gpu.U | spy.BufferUsage.shared)
@@ -28,7 +31,11 @@ def _pixel_mask(fg, frame):
     fg.upload(enc, frame)
     fg.build(enc)
     enc.global_barrier()
-    kern.dispatch(spy.uint3(X * Y, fg.W, 1), vars={**fg.vars(), "gFrame": 1, "gSeed": 1, "gR": X * Y, "gMaxB": 32, "gGrid": 1, "gRec": b}, command_encoder=enc)
+    kern.dispatch(
+        spy.uint3(X * Y, fg.W, 1),
+        vars={**fg.vars(), "gFrame": 1, "gSeed": 1, "gR": X * Y, "gMaxB": 32, "gGrid": 1, "gRec": b},
+        command_encoder=enc,
+    )
     d.submit_command_buffer(enc.finish())
     d.wait()
     return (v[:, 15] > 0).view(fg.W, Y, X).cpu().numpy()
@@ -46,7 +53,9 @@ def make(seed, frame=30, spp=4096, noise_spp=1024):
         have = int(z["reference_spp"]) if "reference_spp" in z.files else 4096
         have_noise = int(z["noise_repeat_spp"]) if "noise_repeat_spp" in z.files else 1024
         if have != int(spp) or have_noise != int(noise_spp):
-            raise RuntimeError(f"{out} already exists with reference_spp={have}, noise_spp={have_noise}, requested {spp}/{noise_spp}")
+            raise RuntimeError(
+                f"{out} already exists with reference_spp={have}, noise_spp={have_noise}, requested {spp}/{noise_spp}"
+            )
         return out
     gpu.device(interop=True)  # must happen before the first device creation in this process
     fg = F.FleetGPU(W, (X, Y)).load(F.Fleet(W, 64, seed))
@@ -60,7 +69,9 @@ def make(seed, frame=30, spp=4096, noise_spp=1024):
         D, I = a.probe(int(spp))
         I2 = a.probe(int(noise_spp), seed_off=55)[1]
     mask = _pixel_mask(fg, frame)
-    np.savez(out, D=D, I=I, I2=I2, mask=mask, reference_spp=np.array(int(spp)), noise_repeat_spp=np.array(int(noise_spp)))
+    np.savez(
+        out, D=D, I=I, I2=I2, mask=mask, reference_spp=np.array(int(spp)), noise_repeat_spp=np.array(int(noise_spp))
+    )
     return out
 
 
@@ -99,6 +110,6 @@ def rel(x, ref, mask):
     if xf.shape[0] != nw * ny * nx or rf.shape[0] != nw * ny * nx:
         raise ValueError("x/ref do not match mask shape")
     w = torch.arange(nw, device=dev).repeat_interleave(ny * nx)
-    e = .01 * rf.view(nw, -1).mean(1)[w][:, None]
-    q = ((xf - rf) ** 2 / (rf ** 2 + e ** 2)).mean(1)[ok]
-    return q.sort()[0][:int(len(q) * .999)].mean().item()
+    e = 0.01 * rf.view(nw, -1).mean(1)[w][:, None]
+    q = ((xf - rf) ** 2 / (rf**2 + e**2)).mean(1)[ok]
+    return q.sort()[0][: int(len(q) * 0.999)].mean().item()

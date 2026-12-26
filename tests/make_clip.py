@@ -3,8 +3,10 @@
 The clip is generated deterministically from experiment outputs. It is deliberately text-forward:
 no voice-over or external video assets are required.
 """
+
 import sys, os, json, csv, math, subprocess, argparse
 from pathlib import Path
+
 R = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(R / "src"))
 import numpy as np
@@ -30,6 +32,8 @@ BLUE = (105, 145, 255)
 PURPLE = (184, 128, 255)
 
 _fonts = {}
+
+
 def font(size, bold=False):
     key = (size, bold)
     if key not in _fonts:
@@ -82,7 +86,9 @@ def chip(draw, xy, s, color=CYAN, size=22):
     bb = draw.textbbox((0, 0), s, font=fnt)
     w = bb[2] + 28
     h = bb[3] + 14
-    draw.rounded_rectangle((x, y, x + w, y + h), radius=h // 2, fill=(color[0] // 5, color[1] // 5, color[2] // 5), outline=color, width=2)
+    draw.rounded_rectangle(
+        (x, y, x + w, y + h), radius=h // 2, fill=(color[0] // 5, color[1] // 5, color[2] // 5), outline=color, width=2
+    )
     draw.text((x + 14, y + 6), s, font=fnt, fill=color)
     return w, h
 
@@ -95,7 +101,8 @@ def fit_image(img, box, cover=True):
     nw, nh = max(1, int(iw * scale)), max(1, int(ih * scale))
     im = img.resize((nw, nh), Image.Resampling.LANCZOS)
     if cover:
-        left = (nw - bw) // 2; top = (nh - bh) // 2
+        left = (nw - bw) // 2
+        top = (nh - bh) // 2
         im = im.crop((left, top, left + bw, top + bh))
     out = Image.new("RGB", (bw, bh), BG)
     out.paste(im, ((bw - im.width) // 2, (bh - im.height) // 2))
@@ -144,8 +151,10 @@ def aggregate_reset(budget="12.0"):
 
 def make_reset_chart(path):
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+
     agg = aggregate_reset("12.0")
     frames = sorted(agg)
     series = {
@@ -154,16 +163,19 @@ def make_reset_chart(path):
         "tuned SHaRC": ([f for f in frames], [agg[f]["sharc"] for f in frames], "#46cdff"),
     }
     plt.figure(figsize=(10.5, 5.5), dpi=180)
-    fig = plt.gcf(); fig.patch.set_facecolor("#121a2e")
-    ax = plt.gca(); ax.set_facecolor("#121a2e")
+    fig = plt.gcf()
+    fig.patch.set_facecolor("#121a2e")
+    ax = plt.gca()
+    ax.set_facecolor("#121a2e")
     for name, (x, y, c) in series.items():
         ax.plot(x, y, marker="o", lw=3.2, ms=7, label=name, color=c)
     ax.set_xscale("log", base=2)
     ax.set_xticks(frames, [str(x) for x in frames])
     ax.set_ylim(0, 0.19)
-    ax.grid(True, alpha=.18, color="white")
+    ax.grid(True, alpha=0.18, color="white")
     ax.tick_params(colors="#c8d2e8", labelsize=12)
-    for spine in ax.spines.values(): spine.set_color("#52617e")
+    for spine in ax.spines.values():
+        spine.set_color("#52617e")
     ax.set_xlabel("frames since reset", color="#e8eefb", fontsize=14)
     ax.set_ylabel("bounced-light error", color="#e8eefb", fontsize=14)
     ax.set_title("12 ms/frame budget — lower is better", color="white", fontsize=17, pad=12)
@@ -171,9 +183,15 @@ def make_reset_chart(path):
     label_y = {"state + memory": 0.010, "state network": 0.030, "tuned SHaRC": 0.050}
     for name, (x, y, c) in series.items():
         ax.text(33.2, label_y[name], name.replace(" + ", "+\n"), color=c, fontsize=11, va="center", clip_on=False)
-    ax.annotate("frame 32\nmemory 0.017\nstate 0.027\nSHaRC 0.050", xy=(32, agg[32]["memory"]), xytext=(13, .105),
-                color="white", fontsize=12, arrowprops=dict(arrowstyle="->", color="#4edc8c", lw=2),
-                bbox=dict(boxstyle="round,pad=.45", fc="#1b2540", ec="#4edc8c"))
+    ax.annotate(
+        "frame 32\nmemory 0.017\nstate 0.027\nSHaRC 0.050",
+        xy=(32, agg[32]["memory"]),
+        xytext=(13, 0.105),
+        color="white",
+        fontsize=12,
+        arrowprops=dict(arrowstyle="->", color="#4edc8c", lw=2),
+        bbox=dict(boxstyle="round,pad=.45", fc="#1b2540", ec="#4edc8c"),
+    )
     plt.tight_layout()
     plt.savefig(path, facecolor=fig.get_facecolor())
     plt.close()
@@ -201,8 +219,10 @@ def base_frame(title, section, subtitle=None):
     im = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(im)
     # subtle grid
-    for x in range(0, W, 80): d.line((x, 0, x, H), fill=(12, 18, 34), width=1)
-    for y in range(0, H, 80): d.line((0, y, W, y), fill=(12, 18, 34), width=1)
+    for x in range(0, W, 80):
+        d.line((x, 0, x, H), fill=(12, 18, 34), width=1)
+    for y in range(0, H, 80):
+        d.line((0, y, W, y), fill=(12, 18, 34), width=1)
     text(d, (72, 54), title, 46, WHITE, True, width=1320, line_gap=6)
     chip(d, (1610, 58), section, CYAN, 21)
     if subtitle:
@@ -225,7 +245,11 @@ def robot_image(assets, method, frame):
 
 
 def segment_hook(t, u, assets):
-    im, d = base_frame("Can a robot brake for a hidden person?", "1 / 8  HOOK", "The warning is hidden in bounced light — before the person enters the camera view.")
+    im, d = base_frame(
+        "Can a robot brake for a hidden person?",
+        "1 / 8  HOOK",
+        "The warning is hidden in bounced light — before the person enters the camera view.",
+    )
     # video window, time runs through the episode but stops before direct visibility
     frame = int(np.clip(8 + u * 45, 8, 53))
     img = robot_image(assets, "memory", frame)
@@ -235,19 +259,41 @@ def segment_hook(t, u, assets):
     # left explanatory panel
     panel(d, (72, 210, 705, 790), fill=(14, 20, 38))
     text(d, (112, 252), "No person is visible here.", 34, WHITE, True, width=545)
-    text(d, (112, 348), "Yet the wall already carries a tiny trace of someone moving around the corner.", 34, CYAN, False, width=545, line_gap=10)
-    if u > .48:
-        a = ease((u - .48) / .25)
+    text(
+        d,
+        (112, 348),
+        "Yet the wall already carries a tiny trace of someone moving around the corner.",
+        34,
+        CYAN,
+        False,
+        width=545,
+        line_gap=10,
+    )
+    if u > 0.48:
+        a = ease((u - 0.48) / 0.25)
         col = tuple(int(RED[i] * a + PANEL[i] * (1 - a)) for i in range(3))
         text(d, (112, 510), "The question:", 29, MUTED, width=500)
-        text(d, (112, 570), "can a renderer make that trace visible to a small detector — in real time?", 35, col, True, width=545, line_gap=10)
-    if u > .72:
-        text(d, (112, 690), "Hypothesis: \"The wall told it.\"", 31, RED, True, width=540)
+        text(
+            d,
+            (112, 570),
+            "can a renderer make that trace visible to a small detector — in real time?",
+            35,
+            col,
+            True,
+            width=545,
+            line_gap=10,
+        )
+    if u > 0.72:
+        text(d, (112, 690), 'Hypothesis: "The wall told it."', 31, RED, True, width=540)
     return im
 
 
 def segment_physics(t, u, assets):
-    im, d = base_frame("Physics: bounced light can reveal hidden motion", "2 / 8  PHYSICS", "A hidden person changes light that has already bounced off visible walls and the floor.")
+    im, d = base_frame(
+        "Physics: bounced light can reveal hidden motion",
+        "2 / 8  PHYSICS",
+        "A hidden person changes light that has already bounced off visible walls and the floor.",
+    )
     corner = assets["corner"]
     # Crop one comparison strip from the corner montage: total/direct/difference columns.
     strip = corner.crop((0, 720, 960, 960))
@@ -258,33 +304,65 @@ def segment_physics(t, u, assets):
         chip(d, (x, 492), lab, [GREEN, ORANGE, PURPLE][i], 20)
     text(d, (90, 575), "one controlled corner probe", 24, MUTED)
     text(d, (90, 635), "left: total light   middle: direct light   right: amplified difference", 26, WHITE, width=780)
-    text(d, (90, 715), "The dark moving shape in the difference view is the hidden person\u2019s bounced-light footprint.", 30, PURPLE, True, width=780, line_gap=8)
+    text(
+        d,
+        (90, 715),
+        "The dark moving shape in the difference view is the hidden person\u2019s bounced-light footprint.",
+        30,
+        PURPLE,
+        True,
+        width=780,
+        line_gap=8,
+    )
     panel(d, (970, 215, 1810, 790), fill=(14, 20, 38))
     text(d, (1015, 258), "Direct rays stop at the corner.", 36, WHITE, True, width=730)
     text(d, (1015, 350), "Bounced rays do not.", 43, CYAN, True, width=730)
     body = "In this controlled probe the person is invisible in the direct view. After amplifying the difference five times, a moving shadow is obvious."
     text(d, (1015, 455), body, 33, MUTED, False, width=720, line_gap=11)
-    if u > .5:
-        text(d, (1015, 650), "That is the physical signal. It is real, small, and easy to bury in noise.", 32, ORANGE, True, width=720, line_gap=9)
+    if u > 0.5:
+        text(
+            d,
+            (1015, 650),
+            "That is the physical signal. It is real, small, and easy to bury in noise.",
+            32,
+            ORANGE,
+            True,
+            width=720,
+            line_gap=9,
+        )
     return im
 
 
 def segment_graphics(t, u, assets):
-    im, d = base_frame("Graphics: realism on a millisecond budget", "3 / 8  GRAPHICS", "Ray tracing follows simulated light paths. One sample per pixel is fast but noisy; reusing the right rays buys stability.")
+    im, d = base_frame(
+        "Graphics: realism on a millisecond budget",
+        "3 / 8  GRAPHICS",
+        "Ray tracing follows simulated light paths. One sample per pixel is fast but noisy; reusing the right rays buys stability.",
+    )
     frame = 40
-    for i, (method, name, col) in enumerate((("pt1", "path tracing\n1 sample / pixel", CYAN), ("memory", "state + memory\n12 ms / frame", GREEN))):
+    for i, (method, name, col) in enumerate(
+        (("pt1", "path tracing\n1 sample / pixel", CYAN), ("memory", "state + memory\n12 ms / frame", GREEN))
+    ):
         x0 = 105 + i * 880
         img = robot_image(assets, method, frame)
         paste_box(im, img, (x0, 215, x0 + 760, 785), border=col, radius=22)
         d = ImageDraw.Draw(im)
         text(d, (x0 + 20, 805), name, 29, col, True, width=700, line_gap=3)
-    text(d, (100, 920), "The budget includes scene updates, tracing, copies, the neural network, and the memory solve.", 27, MUTED, width=1680)
+    text(
+        d,
+        (100, 920),
+        "The budget includes scene updates, tracing, copies, the neural network, and the memory solve.",
+        27,
+        MUTED,
+        width=1680,
+    )
     return im
 
 
 def draw_arrow(d, start, end, color, width=5):
     d.line((start, end), fill=color, width=width)
-    x0, y0 = start; x1, y1 = end
+    x0, y0 = start
+    x1, y1 = end
     ang = math.atan2(y1 - y0, x1 - x0)
     L = 18
     for da in (2.55, -2.55):
@@ -292,7 +370,11 @@ def draw_arrow(d, start, end, color, width=5):
 
 
 def segment_ml(t, u, assets):
-    im, d = base_frame("ML: a fast guess, then a small correction", "4 / 8  ML", "The network predicts bounced light from the simulator state. The memory fixes room-specific errors without retraining.")
+    im, d = base_frame(
+        "ML: a fast guess, then a small correction",
+        "4 / 8  ML",
+        "The network predicts bounced light from the simulator state. The memory fixes room-specific errors without retraining.",
+    )
     # flow diagram
     y = 410
     boxes = [
@@ -317,39 +399,84 @@ def segment_ml(t, u, assets):
 
 
 def segment_stats(t, u, assets):
-    im, d = base_frame("Statistics: one ridge solve per room", "5 / 8  STATISTICS", "A few thousand rays write down what the network got wrong; one linear solve corrects it.")
+    im, d = base_frame(
+        "Statistics: one ridge solve per room",
+        "5 / 8  STATISTICS",
+        "A few thousand rays write down what the network got wrong; one linear solve corrects it.",
+    )
     panel(d, (110, 235, 860, 790), fill=(14, 20, 38))
     text(d, (160, 280), "residual measurements", 32, MUTED)
     # matrix visual
     rng = np.random.default_rng(3)
     for row in range(8):
         for col in range(4):
-            val = .2 + .75 * rng.random()
+            val = 0.2 + 0.75 * rng.random()
             c = tuple(int((40, 180, 230)[i] * val + 15) for i in range(3))
             d.rounded_rectangle((165 + col * 105, 350 + row * 45, 245 + col * 105, 382 + row * 45), radius=5, fill=c)
     text(d, (620, 382), "≈", 58, WHITE, True)
     text(d, (680, 350), "what the\nwalls remember", 29, CYAN, True)
     panel(d, (970, 235, 1810, 790), fill=(14, 20, 38))
     text(d, (1020, 285), "ΔW = solve(A + Λ, b)", 48, GREEN, True, width=700)
-    text(d, (1020, 390), "one closed-form correction — not a transformer, not online training", 33, WHITE, False, width=700, line_gap=10)
-    text(d, (1020, 545), "The same idea family appears in ALPaCA/R2D2-style test-time regression. The renderer uses it as a per-room radiance memory.", 28, MUTED, width=700, line_gap=8)
+    text(
+        d,
+        (1020, 390),
+        "one closed-form correction — not a transformer, not online training",
+        33,
+        WHITE,
+        False,
+        width=700,
+        line_gap=10,
+    )
+    text(
+        d,
+        (1020, 545),
+        "The same idea family appears in ALPaCA/R2D2-style test-time regression. The renderer uses it as a per-room radiance memory.",
+        28,
+        MUTED,
+        width=700,
+        line_gap=8,
+    )
     return im
 
 
 def segment_results(t, u, assets):
-    im, d = base_frame("Result: memory helps right after reset", "6 / 8  RESULT", "Equal-time test: new rooms, three training runs, caches initially empty.")
+    im, d = base_frame(
+        "Result: memory helps right after reset",
+        "6 / 8  RESULT",
+        "Equal-time test: new rooms, three training runs, caches initially empty.",
+    )
     chart_path = R / "outputs/reset_chart_for_clip.png"
-    if not chart_path.exists(): make_reset_chart(chart_path)
+    if not chart_path.exists():
+        make_reset_chart(chart_path)
     chart = Image.open(chart_path).convert("RGB")
     paste_box(im, chart, (105, 205, 1815, 835), border=(75, 95, 128), radius=22)
     d = ImageDraw.Draw(im)
-    text(d, (120, 865), "12 ms/frame: memory passes the strict 10% rule at frames 1, 2, 4, 8, 16 and 32 — six protocol points.", 27, GREEN, True, width=1720)
-    text(d, (120, 925), "Means over eval rooms and training seeds. The robot test and the failures come next.", 25, MUTED, width=1600)
+    text(
+        d,
+        (120, 865),
+        "12 ms/frame: memory passes the strict 10% rule at frames 1, 2, 4, 8, 16 and 32 — six protocol points.",
+        27,
+        GREEN,
+        True,
+        width=1720,
+    )
+    text(
+        d,
+        (120, 925),
+        "Means over eval rooms and training seeds. The robot test and the failures come next.",
+        25,
+        MUTED,
+        width=1600,
+    )
     return im
 
 
 def segment_robot(t, u, assets):
-    im, d = base_frame("Robotics: better pixels did not buy warnings", "7 / 8  ROBOTICS", "One tiny detector is trained on each renderer, then tested on high-quality path-traced sequences it never saw.")
+    im, d = base_frame(
+        "Robotics: better pixels did not buy warnings",
+        "7 / 8  ROBOTICS",
+        "One tiny detector is trained on each renderer, then tested on high-quality path-traced sequences it never saw.",
+    )
     rs = robot_summary()
     frame = int(np.clip(20 + u * 28, 20, 48))
     paste_box(im, robot_image(assets, "memory", frame), (90, 220, 700, 820), border=(85, 110, 145), radius=22)
@@ -360,29 +487,53 @@ def segment_robot(t, u, assets):
         return im
     headers = ["renderer", "warned", "mean warning"]
     xs = [820, 1210, 1420]
-    for x, h in zip(xs, headers): text(d, (x, 275), h, 25, MUTED, True)
+    for x, h in zip(xs, headers):
+        text(d, (x, 275), h, 25, MUTED, True)
     names = dict(direct="direct only", pt1="1-spp path tracing", sharc="tuned SHaRC", memory="state + memory")
     colors = dict(direct=MUTED, pt1=CYAN, sharc=ORANGE, memory=GREEN)
     for i, m in enumerate(("direct", "pt1", "sharc", "memory")):
         y = 345 + i * 100
-        if m not in rs: continue
+        if m not in rs:
+            continue
         text(d, (820, y), names[m], 31, colors[m], True)
-        text(d, (1210, y), f"{100*rs[m]['warned']:.1f}%", 34, colors[m], True)
+        text(d, (1210, y), f"{100 * rs[m]['warned']:.1f}%", 34, colors[m], True)
         wt = rs[m]["warning"]
         s = "—" if not np.isfinite(wt) else f"{wt:.2f} s"
         text(d, (1420, y), s, 34, colors[m], True)
     text(d, (820, 735), "direct light is level; memory is not a robot win", 25, RED, True, width=900)
-    text(d, (820, 785), "5% validation false-alarm episodes; warning times condition on a handful of warnings", 21, MUTED)
+    text(
+        d, (820, 785), "5% validation false-alarm episodes; warning times condition on a handful of warnings", 21, MUTED
+    )
     return im
 
 
 def segment_honest(t, u, assets):
-    im, d = base_frame("What this does not show.", "8 / 8  LIMITS", "The narrow result is more believable than a blanket victory claim.")
+    im, d = base_frame(
+        "What this does not show.",
+        "8 / 8  LIMITS",
+        "The narrow result is more believable than a blanket victory claim.",
+    )
     bullets = [
-        ("3 ms/frame", "the learned renderer does not fit the budget at all; tuned SHaRC is the only usable method.", RED),
-        ("6 ms/frame", "memory passes only one strict scoring point (frame 32); early frames do not beat the state network enough.", ORANGE),
-        ("frame 63", "at 12 ms, a few near-black pixels dominate the relative-error mean; every method explodes, memory most of all.", PURPLE),
-        ("static rooms", "converged static SHaRC is strong: 0.0174, essentially tied with the high-sample memory check (0.0171).", CYAN),
+        (
+            "3 ms/frame",
+            "the learned renderer does not fit the budget at all; tuned SHaRC is the only usable method.",
+            RED,
+        ),
+        (
+            "6 ms/frame",
+            "memory passes only one strict scoring point (frame 32); early frames do not beat the state network enough.",
+            ORANGE,
+        ),
+        (
+            "frame 63",
+            "at 12 ms, a few near-black pixels dominate the relative-error mean; every method explodes, memory most of all.",
+            PURPLE,
+        ),
+        (
+            "static rooms",
+            "converged static SHaRC is strong: 0.0174, essentially tied with the high-sample memory check (0.0171).",
+            CYAN,
+        ),
         ("scope", "simulation only. No real robot, no safety claim, and no claim to be first.", WHITE),
     ]
     y = 225
@@ -391,9 +542,25 @@ def segment_honest(t, u, assets):
         panel(d, (100, yy, 1810, yy + 105), fill=(14, 20, 38), outline=col, radius=18, width=2)
         text(d, (140, yy + 20), head, 28, col, True)
         text(d, (380, yy + 18), body, 28, WHITE, False, width=1350)
-    if u > .58:
-        text(d, (105, 900), "Narrow claim: at 12 ms/frame, memory improves bounced light after reset — not robot warnings here.", 28, GREEN, True, width=1700)
-        text(d, (105, 970), "Physics + graphics + machine learning + statistics + robotics.  ALL IN SIMULATION.", 29, CYAN, True, width=1700)
+    if u > 0.58:
+        text(
+            d,
+            (105, 900),
+            "Narrow claim: at 12 ms/frame, memory improves bounced light after reset — not robot warnings here.",
+            28,
+            GREEN,
+            True,
+            width=1700,
+        )
+        text(
+            d,
+            (105, 970),
+            "Physics + graphics + machine learning + statistics + robotics.  ALL IN SIMULATION.",
+            29,
+            CYAN,
+            True,
+            width=1700,
+        )
     return im
 
 
@@ -420,7 +587,7 @@ def frame_at(t, assets):
     d = ImageDraw.Draw(im)
     # fade in/out and progress
     add_progress(d, t)
-    fade = min(1.0, t / .45, (DURATION - t) / .55)
+    fade = min(1.0, t / 0.45, (DURATION - t) / 0.55)
     if fade < 1:
         black = Image.new("RGB", im.size, (0, 0, 0))
         im = Image.blend(black, im, max(0, fade))
@@ -441,20 +608,46 @@ def write_post_assets(assets):
 
 def render():
     assets = load_assets()
-    cmd = ["ffmpeg", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", str(OUT)]
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-s",
+        f"{W}x{H}",
+        "-r",
+        str(FPS),
+        "-i",
+        "-",
+        "-an",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "medium",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        str(OUT),
+    ]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     nframes = int(DURATION * FPS)
     try:
         for i in range(nframes):
             im = frame_at(i / FPS, assets)
             proc.stdin.write(np.asarray(im, dtype=np.uint8).tobytes())
-            if i % 96 == 0: print(f"frame {i}/{nframes}", flush=True)
+            if i % 96 == 0:
+                print(f"frame {i}/{nframes}", flush=True)
         proc.stdin.close()
         err = proc.stderr.read().decode(errors="replace")
         rc = proc.wait()
     finally:
-        try: proc.stdin.close()
-        except Exception: pass
+        try:
+            proc.stdin.close()
+        except Exception:
+            pass
     if rc != 0:
         raise RuntimeError(err[-4000:])
     paths = write_post_assets(assets)
@@ -470,7 +663,8 @@ def preview():
         im = frame_at(t, assets).resize((960, 540), Image.Resampling.LANCZOS)
         ims.append(im)
     sheet = Image.new("RGB", (1920, 2160), BG)
-    for i, im in enumerate(ims): sheet.paste(im, ((i % 2) * 960, (i // 2) * 540))
+    for i, im in enumerate(ims):
+        sheet.paste(im, ((i % 2) * 960, (i // 2) * 540))
     sheet.save(PREVIEW, quality=92)
     print(f"wrote {PREVIEW}")
 
@@ -479,8 +673,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--preview", action="store_true")
     args = ap.parse_args()
-    if args.preview: preview()
-    else: render()
+    if args.preview:
+        preview()
+    else:
+        render()
+
 
 if __name__ == "__main__":
     main()

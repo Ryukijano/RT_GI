@@ -2,8 +2,10 @@
 
 Every trial renders the same frame 200 times before scoring. SHaRC uses 48-bounce cache-update paths and the path tracer uses 48-bounce rendering.
 """
+
 import sys, os, csv, gc, json, subprocess
 from pathlib import Path
+
 R = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(R / "src"))
 import numpy as np
@@ -14,11 +16,31 @@ OUT = R / "outputs/tune_baselines.csv"
 GRID = dict(voxel=[0.3, 0.4, 0.6, 1.0, 1.5], tile=[1, 2, 4], accum_frames=[30, 60, 120], jitter=[0.0, 0.5, 1.0])
 START = dict(voxel=0.3, tile=2, accum_frames=30, jitter=1.0)
 ORDER = ("voxel", "tile", "accum_frames", "jitter")
-FIELDS = ("method", "mode", "spp", "voxel", "tile", "accum_frames", "stale_frames", "jitter", "error", "brightness", "ms", "tlas_ms", "update_ms", "resolve_ms", "render_ms", "entries", "occupancy")
+FIELDS = (
+    "method",
+    "mode",
+    "spp",
+    "voxel",
+    "tile",
+    "accum_frames",
+    "stale_frames",
+    "jitter",
+    "error",
+    "brightness",
+    "ms",
+    "tlas_ms",
+    "update_ms",
+    "resolve_ms",
+    "render_ms",
+    "entries",
+    "occupancy",
+)
 
 
 def other_gpu_processes():
-    p = subprocess.run(["nvidia-smi", "--query-compute-apps=pid,process_name", "--format=csv,noheader"], capture_output=True, text=True)
+    p = subprocess.run(
+        ["nvidia-smi", "--query-compute-apps=pid,process_name", "--format=csv,noheader"], capture_output=True, text=True
+    )
     me = str(os.getpid())
     return [x.strip() for x in p.stdout.splitlines() if x.strip() and x.split(",", 1)[0].strip() != me]
 
@@ -38,7 +60,15 @@ def score(arm, z):
     err = evalset.rel(i, z["I"], z["mask"])
     brightness = float(i[z["mask"]].mean() / z["I"][z["mask"]].mean())
     parts = {k: float(np.nanmedian(v[WARM:])) for k, v in ms.items()}
-    row = dict(error=err, brightness=brightness, ms=sum(parts.values()), tlas_ms=parts.get("tlas", np.nan), update_ms=parts.get("update", np.nan), resolve_ms=parts.get("resolve", np.nan), render_ms=parts.get("render", np.nan))
+    row = dict(
+        error=err,
+        brightness=brightness,
+        ms=sum(parts.values()),
+        tlas_ms=parts.get("tlas", np.nan),
+        update_ms=parts.get("update", np.nan),
+        resolve_ms=parts.get("resolve", np.nan),
+        render_ms=parts.get("render", np.nan),
+    )
     if hasattr(arm, "stats"):
         st = arm.stats()
         row.update(entries=st.get("entries", ""), occupancy=st.get("occupancy", ""))
@@ -65,7 +95,15 @@ def run_pt(fg, z, spp):
 
 
 def run_sharc(fg, z, mode, s):
-    c = dict(mode=mode, bounces=48, voxel=float(s["voxel"]), tile=int(s["tile"]), accum_frames=int(s["accum_frames"]), stale_frames=max(32, int(s["accum_frames"])), jitter=float(s["jitter"]))
+    c = dict(
+        mode=mode,
+        bounces=48,
+        voxel=float(s["voxel"]),
+        tile=int(s["tile"]),
+        accum_frames=int(s["accum_frames"]),
+        stale_frames=max(32, int(s["accum_frames"])),
+        jitter=float(s["jitter"]),
+    )
     x = A.FleetSharc(fg, dict(render=dict(max_bounce=48, rr_start=5), sharc=c))
     row = dict(method="sharc", spp=1, **c, **score(x, z))
     row.pop("bounces", None)
@@ -141,7 +179,10 @@ def tune_mode(fg, z, mode):
                     best, best_row, improved = cand, row, True
         if not improved:
             break
-    print(f"BEST mode {mode}: {json.dumps(best)} error {best_row['error']:.6f} brightness {best_row['brightness']:.3f} ms {best_row['ms']:.3f}", flush=True)
+    print(
+        f"BEST mode {mode}: {json.dumps(best)} error {best_row['error']:.6f} brightness {best_row['brightness']:.3f} ms {best_row['ms']:.3f}",
+        flush=True,
+    )
     return best, best_row
 
 
@@ -157,7 +198,10 @@ def main():
     for mode in (1, 0):
         best[mode] = tune_mode(fg, z, mode)
     overall = min((v[1] for v in best.values()), key=lambda r: r["error"])
-    print(f"OVERALL_BEST_SHARC mode {overall['mode']} voxel {overall['voxel']} tile {overall['tile']} accum {overall['accum_frames']} jitter {overall['jitter']} error {overall['error']:.6f} brightness {overall['brightness']:.3f} ms {overall['ms']:.3f}", flush=True)
+    print(
+        f"OVERALL_BEST_SHARC mode {overall['mode']} voxel {overall['voxel']} tile {overall['tile']} accum {overall['accum_frames']} jitter {overall['jitter']} error {overall['error']:.6f} brightness {overall['brightness']:.3f} ms {overall['ms']:.3f}",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

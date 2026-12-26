@@ -6,15 +6,33 @@
 
 // memory.slang uses this only in memRadiance, which this kernel does not call. Keep the exact
 // cache.slang definition here so including memory.slang remains type-correct.
-float3 demodFactor(Surf s) { float3 fa = s.f0 + (1 - s.f0) / 21; return max(s.kd, float3(0.05f)) + max(s.f0, float3(0.02f)) * lum(fa); }
+float3 demodFactor(Surf s)
+{
+    float3 fa = s.f0 + (1 - s.f0) / 21;
+    return max(s.kd, float3(0.05f)) + max(s.f0, float3(0.02f)) * lum(fa);
+}
 #include "memory.slang"
 
 // The record is padded to 24 floats. Declaring the exact layout avoids depending on shader padding rules.
-struct Rec24 { float3 p; float world; float3 n; float rough; float3 wo; float vertex; float3 kd; float weight; float3 f0; float pad0; float3 y; float pad1; };
+struct Rec24
+{
+    float3 p;
+    float world;
+    float3 n;
+    float rough;
+    float3 wo;
+    float vertex;
+    float3 kd;
+    float weight;
+    float3 f0;
+    float pad0;
+    float3 y;
+    float pad1;
+};
 StructuredBuffer<Rec24> gMemRec;
-StructuredBuffer<float> gMemW0;       // rooms x 3 x NN_OUT, unscaled room branch matrix
-StructuredBuffer<float> gMemScale;    // one room scale per room
-RWStructuredBuffer<float> gMemStat;   // all phi (N x NN_OUT), then all residuals (N x 3)
+StructuredBuffer<float> gMemW0;     // rooms x 3 x NN_OUT, unscaled room branch matrix
+StructuredBuffer<float> gMemScale;  // one room scale per room
+RWStructuredBuffer<float> gMemStat; // all phi (N x NN_OUT), then all residuals (N x 3)
 uniform uint gMemTotal;
 
 float3 memDemodValues(float3 kd, float3 f0)
@@ -23,8 +41,7 @@ float3 memDemodValues(float3 kd, float3 f0)
     return max(kd, float3(0.05f, 0.05f, 0.05f)) + max(f0, float3(0.02f, 0.02f, 0.02f)) * lum(fa);
 }
 
-[numthreads(64, 1, 1)]
-void memory_phi(uint3 tid: SV_DispatchThreadID)
+[numthreads(64, 1, 1)] void memory_phi(uint3 tid : SV_DispatchThreadID)
 {
     if (tid.x >= gMemTotal) return;
     Rec24 r = gMemRec[tid.x];

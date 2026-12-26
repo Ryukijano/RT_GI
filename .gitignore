@@ -1,6 +1,12 @@
 .venv/
 external/
-outputs/
+outputs/*
+!outputs/seeds.csv
+!outputs/headroom.csv
+!outputs/kitchen.csv
+!outputs/kitchen_v2.csv
+!outputs/fair_*.csv
+!outputs/light_memory.mp4
 src/denoise_dlssrr/logs/
 __pycache__/
 *.so

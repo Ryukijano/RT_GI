@@ -1,7 +1,9 @@
 """Write docs/THREAD.md from output artifacts, avoiding hand-transcribed experiment numbers."""
+
 import json, csv
 from pathlib import Path
 import numpy as np
+
 R = Path(__file__).resolve().parents[1]
 
 
@@ -41,7 +43,9 @@ def main():
     check = json.load(open(R / "outputs/check_memory_arm.json"))
     params = int(np.load(R / "outputs/robot_scores_memory_0.npz")["params"])
     paths = int(calib["budgets"]["12"]["memory"]["params"]["paths"])
-    static_sharc = min(float(r["error"]) for r in csv.DictReader(open(R / "outputs/tune_baselines.csv")) if r["method"] == "sharc")
+    static_sharc = min(
+        float(r["error"]) for r in csv.DictReader(open(R / "outputs/tune_baselines.csv")) if r["method"] == "sharc"
+    )
     f32 = reset[32]
     f63 = reset[63]
     win_frames12 = [int(k.split("_f")[1]) for k, v in wins.items() if k.startswith("12ms") and v]
@@ -54,17 +58,29 @@ def main():
         "memory_on_error": {"value": check["memory_error"], "source": "outputs/check_memory_arm.json"},
         "reset12_frame32_mean_error": {"value": f32, "source": "outputs/reset_verdict.csv"},
         "reset12_frame63_mean_error": {"value": f63, "source": "outputs/reset_verdict.csv"},
-        "strict_point_wins": {"value": {"12ms_frames": win_frames12, "6ms_frames": win_frames6}, "source": "outputs/reset_summary.json"},
+        "strict_point_wins": {
+            "value": {"12ms_frames": win_frames12, "6ms_frames": win_frames6},
+            "source": "outputs/reset_summary.json",
+        },
         "static_tuned_sharc_error": {"value": static_sharc, "source": "outputs/tune_baselines.csv"},
-        "sharc12_scored_indirect_equivalent_ms": {"value": json.load(open(R / "outputs/reset_summary.json"))["budget_utilization"]["12"]["sharc"]["scored_indirect_equivalent_ms"], "source": "outputs/reset_summary.json"},
+        "sharc12_scored_indirect_equivalent_ms": {
+            "value": json.load(open(R / "outputs/reset_summary.json"))["budget_utilization"]["12"]["sharc"][
+                "scored_indirect_equivalent_ms"
+            ],
+            "source": "outputs/reset_summary.json",
+        },
         "robot_summary": {"value": rob, "source": "outputs/robot_detector.json"},
         "robot_detector_parameters": {"value": params, "source": "outputs/robot_scores_memory_0.npz"},
     }
     with open(R / "outputs/clip_manifest.json", "w") as f:
         json.dump(manifest, f, indent=2)
 
-    def pct(x): return f"{100*x:.1f}%"
-    def sci(x): return f"{x:.2e}"
+    def pct(x):
+        return f"{100 * x:.1f}%"
+
+    def sci(x):
+        return f"{x:.2e}"
+
     posts = f"""# Draft X thread — room light memory (not posted)
 
 **1/8 — hook**  
@@ -87,7 +103,7 @@ Image: `../outputs/thread_post_2_physics.png`
 **3/8 — graphics + machine learning**  
 One sample per pixel is fast but noisy. A network predicts bounced light from the room state; a small memory then corrects that guess from **{paths}** traced paths per room per frame.
 
-In a separate high-sample renderer correctness check, the same network scores **{check['context_off_error']:.4f}** with memory off and **{check['memory_error']:.4f}** with memory on (lower is better).
+In a separate high-sample renderer correctness check, the same network scores **{check["context_off_error"]:.4f}** with memory off and **{check["memory_error"]:.4f}** with memory on (lower is better).
 
 Image: `../outputs/thread_post_4_ml.png`
 
@@ -99,27 +115,27 @@ The closed-form correction itself is not new; ALPaCA and R2D2 use this test-time
 Image: `../outputs/thread_post_5_statistics.png`
 
 **5/8 — the rendering result**  
-At **12 ms/frame**, frame 32 mean error is **{f32['memory']:.3f}** for state+memory, **{f32['state']:.3f}** for the state network, and **{f32['sharc']:.3f}** for tuned SHaRC.
+At **12 ms/frame**, frame 32 mean error is **{f32["memory"]:.3f}** for state+memory, **{f32["state"]:.3f}** for the state network, and **{f32["sharc"]:.3f}** for tuned SHaRC.
 
-The strict protocol points pass at frames **{', '.join(map(str, win_frames12))}** at 12 ms. At 6 ms only frame **{win_frames6[0] if win_frames6 else '—'}** passes; at 3 ms the learned renderer does not fit.
+The strict protocol points pass at frames **{", ".join(map(str, win_frames12))}** at 12 ms. At 6 ms only frame **{win_frames6[0] if win_frames6 else "—"}** passes; at 3 ms the learned renderer does not fit.
 
 Image: `../outputs/thread_post_6_result.png`
 
 **6/8 — the robot result**  
-We trained one small detector (**{params:,} parameters**, **{rob['memory']['train_epochs']} epochs**, three seeds) on each renderer and tested on **{rob['memory']['positives'] + rob['memory']['negatives']}** high-quality path-traced episodes.
+We trained one small detector (**{params:,} parameters**, **{rob["memory"]["train_epochs"]} epochs**, three seeds) on each renderer and tested on **{rob["memory"]["positives"] + rob["memory"]["negatives"]}** high-quality path-traced episodes.
 
-Share of positive episodes warned: direct **{pct(rob['direct']['share'])}**, 1-sample path tracing **{pct(rob['pt1']['share'])}**, tuned SHaRC **{pct(rob['sharc']['share'])}**, memory **{pct(rob['memory']['share'])}**. Held-out episode false alarms were **{pct(rob['direct']['test_fpr'])}**, **{pct(rob['pt1']['test_fpr'])}**, **{pct(rob['sharc']['test_fpr'])}**, and **{pct(rob['memory']['test_fpr'])}** in the same order.
+Share of positive episodes warned: direct **{pct(rob["direct"]["share"])}**, 1-sample path tracing **{pct(rob["pt1"]["share"])}**, tuned SHaRC **{pct(rob["sharc"]["share"])}**, memory **{pct(rob["memory"]["share"])}**. Held-out episode false alarms were **{pct(rob["direct"]["test_fpr"])}**, **{pct(rob["pt1"]["test_fpr"])}**, **{pct(rob["sharc"]["test_fpr"])}**, and **{pct(rob["memory"]["test_fpr"])}** in the same order.
 
-Conditional mean warnings were direct **{rob['direct']['warning']:.2f} s**, path tracing **{rob['pt1']['warning']:.2f} s**, SHaRC **{rob['sharc']['warning']:.2f} s**, memory **{rob['memory']['warning']:.2f} s**. Across all three seeds the warned counts were only **{sum(rob['direct']['warned'])}**, **{sum(rob['pt1']['warned'])}**, **{sum(rob['sharc']['warned'])}**, and **{sum(rob['memory']['warned'])}** episodes out of **{3 * rob['memory']['positives']}** positive episode-seeds.
+Conditional mean warnings were direct **{rob["direct"]["warning"]:.2f} s**, path tracing **{rob["pt1"]["warning"]:.2f} s**, SHaRC **{rob["sharc"]["warning"]:.2f} s**, memory **{rob["memory"]["warning"]:.2f} s**. Across all three seeds the warned counts were only **{sum(rob["direct"]["warned"])}**, **{sum(rob["pt1"]["warned"])}**, **{sum(rob["sharc"]["warned"])}**, and **{sum(rob["memory"]["warned"])}** episodes out of **{3 * rob["memory"]["positives"]}** positive episode-seeds.
 
 That is a handful of episodes, not a robot win.
 
 Image: `../outputs/thread_post_7_robotics.png`
 
 **7/8 — what did not work**  
-At the 12 ms setting, frame 63 is unstable for every method because a tiny near-black pixel tail dominates the relative-error mean: memory **{sci(f63['memory'])}**, state **{sci(f63['state'])}**, SHaRC **{sci(f63['sharc'])}**.
+At the 12 ms setting, frame 63 is unstable for every method because a tiny near-black pixel tail dominates the relative-error mean: memory **{sci(f63["memory"])}**, state **{sci(f63["state"])}**, SHaRC **{sci(f63["sharc"])}**.
 
-The static converged-frame check is also a warning against hype: tuned SHaRC reaches **{static_sharc:.4f}** error there, essentially tied with the high-sample memory correctness check at **{check['memory_error']:.4f}**. Fine print: in this SHaRC setup, the extra samples at 12 ms sharpen direct light, which the chart does not score; the scored indirect part effectively uses **{json.load(open(R / "outputs/reset_summary.json"))["budget_utilization"]["12"]["sharc"]["scored_indirect_equivalent_ms"]:.2f} ms**.
+The static converged-frame check is also a warning against hype: tuned SHaRC reaches **{static_sharc:.4f}** error there, essentially tied with the high-sample memory correctness check at **{check["memory_error"]:.4f}**. Fine print: in this SHaRC setup, the extra samples at 12 ms sharpen direct light, which the chart does not score; the scored indirect part effectively uses **{json.load(open(R / "outputs/reset_summary.json"))["budget_utilization"]["12"]["sharc"]["scored_indirect_equivalent_ms"]:.2f} ms**.
 
 And in the robot test, direct light is not clearly worse than the indirect renderers.
 
@@ -138,11 +154,12 @@ Frame: `../outputs/thread_post_8_limits.png`
 
 ### Number audit
 
-Experimental numbers in this draft were generated programmatically from files in `outputs/`; the mapping is in `outputs/clip_manifest.json`. The corner figure's ×5 difference amplification is part of the figure-generation convention. Validation used an episode-level 5% false-alarm target; because there were {rob['memory']['val_negatives']} validation negative episodes, the achieved validation rate was {pct(rob['memory']['val_fpr'])} rather than exactly 5%.
+Experimental numbers in this draft were generated programmatically from files in `outputs/`; the mapping is in `outputs/clip_manifest.json`. The corner figure's ×5 difference amplification is part of the figure-generation convention. Validation used an episode-level 5% false-alarm target; because there were {rob["memory"]["val_negatives"]} validation negative episodes, the achieved validation rate was {pct(rob["memory"]["val_fpr"])} rather than exactly 5%.
 """
     with open(R / "docs/THREAD.md", "w") as f:
         f.write(posts)
     print("wrote docs/THREAD.md and outputs/clip_manifest.json")
+
 
 if __name__ == "__main__":
     main()

@@ -59,3 +59,13 @@ Task 6/SHaRC audit addendum: static converged SHaRC is strong (0.0174, essential
 Task 8: created outputs/clip.mp4 (54.0 s, 1920x1080, H.264, 24 fps, no audio, verified playable) plus eight extracted post frames, docs/THREAD.md, and outputs/clip_manifest.json. The clip/thread present the narrow positive rendering result and the negative robot result side by side, include the SHaRC scored-indirect caveat, show the frame-63 failure, and make no first/novel/real-robot claim.
 Task 8 verification: ffprobe reports h264 1920x1080, 1296 frames, 54.0 s; tests/make_clip.py and tests/write_thread.py compile; the thread was regenerated programmatically from output artifacts and independently claim-audited with no blocking issues remaining. Nothing was posted.
 Task 8: PASS as a draft package; human review is still required before any public use.
+
+# 26 Dec 2026: rebuilt on the production stack (branch frontier-base, uncommitted)
+- Living room (708k triangles) + Spot, 960x540 -> 1080p with SHaRC + DLSS Ray Reconstruction, about 3.7 ms GPU. Loader `assets/gltf.py`, robot `assets/spot.py`, frame loop `viewer.py`.
+- New idea: one SHaRC entry set per lamp at nominal strength, rescaled at lookup (`light_groups=4`, `LIGHT_GROUPS` in cache.slang). 4.0 ms.
+- Living room, sun goes, 3 seeds, relMSE after reconstruction at frame 1 / 8 / 64: SHaRC 596 / 508 / 0.69; no cache 0.065 / 0.036 / 0.029; ours 0.045 / 0.030 / 0.027 (outputs/seeds.csv).
+- Kitchen, 1 seed, grainy 1024-sample reference: sun goes f64 ours 0.056, SHaRC 3.87, no cache 0.052; sun returns f64 ours 0.300, SHaRC 0.248, no cache 0.181. Mixed.
+- CORRECTION: the 0.8 'responsive does not settle' numbers (outputs/responsive.log) are invalid. They were scored against a reference rendered before Spot's start position moved. headroom.py now pins the pose. Responsive mode works: 0.045 at frame 64 (docs/RESPONSIVE.md).
+- Fair baseline, SHaRC wiped at the switch (outputs/fair_*.csv): 0.094 / 0.055 / 0.033 at frame 1 / 8 / 64 (seed 1) against 0.045 / 0.030 / 0.027 for ours. headroom.csv and seeds.csv were run before the pose moved and stay valid.
+- Page: page/. Clip: outputs/light_memory.mp4 (scripts/render_show.py, then scripts/make_clip.py). The earlier room-memory network and corridor clip are superseded.
+- Kitchen re-test (docs/KITCHEN.md, outputs/kitchen_v2.csv): ours leads only in the first frames; when the sun returns it ends worst (0.181; SHaRC 0.143; no cache 0.092) because dark areas become about 30 % too bright. Cause open; leaking between surfaces that share a cell is the first thing to test (smaller cells).

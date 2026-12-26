@@ -11,26 +11,27 @@
 #define NN_GRAD_TYPE CoopVecComponentType::Float16
 #endif
 #define NN_LEAK 0.01h
-static const uint kLayerOffsets[2 * (NN_H + 1)] = { NN_OFFSETS };       // {matrix0, bias0, matrix1, bias1, ...}
-static const uint kGradOffsets[2 * (NN_H + 1)] = { NN_GRAD_OFFSETS };
+static const uint kLayerOffsets[2 * (NN_H + 1)] = {NN_OFFSETS}; // {matrix0, bias0, matrix1, bias1, ...}
+static const uint kGradOffsets[2 * (NN_H + 1)] = {NN_GRAD_OFFSETS};
 #define NN_MOFF(i) kLayerOffsets[2 * (i)]
 #define NN_BOFF(i) kLayerOffsets[2 * (i) + 1]
 
 CoopVec<half, M> nnLinear<let M : int, let K : int>(CoopVec<half, K> x, ByteAddressBuffer w, uint layer)
 {
     return coopVecMatMulAdd<half, M>(x, CoopVecComponentType::Float16, w, NN_MOFF(layer), CoopVecComponentType::Float16,
-        w, NN_BOFF(layer), CoopVecComponentType::Float16, NN_LAYOUT, false, 0);
+                                     w, NN_BOFF(layer), CoopVecComponentType::Float16, NN_LAYOUT, false, 0);
 }
 CoopVec<half, K> nnLinearT<let M : int, let K : int>(CoopVec<half, M> g, ByteAddressBuffer w, uint layer)
 {
-    return coopVecMatMul<half, K>(g, CoopVecComponentType::Float16, w, NN_MOFF(layer), CoopVecComponentType::Float16, NN_LAYOUT, true, 0);
+    return coopVecMatMul<half, K>(g, CoopVecComponentType::Float16, w, NN_MOFF(layer), CoopVecComponentType::Float16,
+                                  NN_LAYOUT, true, 0);
 }
 CoopVec<half, K> nnAct<let K : int>(CoopVec<half, K> x)
 {
     let z = CoopVec<half, K>(0.0h);
     return max(x, z) + min(x, z) * CoopVec<half, K>(NN_LEAK);
 }
-CoopVec<half, K> nnActGrad<let K : int>(CoopVec<half, K> x, CoopVec<half, K> g)     // x is the pre-activation value
+CoopVec<half, K> nnActGrad<let K : int>(CoopVec<half, K> x, CoopVec<half, K> g) // x is the pre-activation value
 {
     CoopVec<half, K> r = g;
     [ForceUnroll] for (int i = 0; i < K; ++i) r[i] = x[i] > 0.0h ? g[i] : g[i] * NN_LEAK;
@@ -44,7 +45,10 @@ CoopVec<half, NN_OUT> nnForward(CoopVec<half, NN_IN> x, ByteAddressBuffer w)
     return nnLinear<NN_OUT, NN_W>(h, w, NN_H);
 }
 
-struct NNTape { CoopVec<half, NN_W> pre[NN_H]; };
+struct NNTape
+{
+    CoopVec<half, NN_W> pre[NN_H];
+};
 
 CoopVec<half, NN_OUT> nnForwardTape(CoopVec<half, NN_IN> x, ByteAddressBuffer w, out NNTape t)
 {
@@ -55,12 +59,14 @@ CoopVec<half, NN_OUT> nnForwardTape(CoopVec<half, NN_IN> x, ByteAddressBuffer w,
 
 void nnAccum<let M : int, let K : int>(CoopVec<half, M> g, CoopVec<half, K> x, RWByteAddressBuffer dw, uint layer)
 {
-    coopVecOuterProductAccumulate(g, x, dw, kGradOffsets[2 * layer], 0, CoopVecMatrixLayout::TrainingOptimal, NN_GRAD_TYPE);
+    coopVecOuterProductAccumulate(g, x, dw, kGradOffsets[2 * layer], 0, CoopVecMatrixLayout::TrainingOptimal,
+                                  NN_GRAD_TYPE);
     coopVecReduceSumAccumulate(g, dw, kGradOffsets[2 * layer + 1]);
 }
 
 // Accumulates parameter gradients into dw and returns the gradient with respect to the input.
-CoopVec<half, NN_IN> nnBackward(CoopVec<half, NN_IN> x, NNTape t, CoopVec<half, NN_OUT> g, ByteAddressBuffer w, RWByteAddressBuffer dw)
+CoopVec<half, NN_IN> nnBackward(CoopVec<half, NN_IN> x, NNTape t, CoopVec<half, NN_OUT> g, ByteAddressBuffer w,
+                                RWByteAddressBuffer dw)
 {
     nnAccum<NN_OUT, NN_W>(g, nnAct(t.pre[NN_H - 1]), dw, NN_H);
     CoopVec<half, NN_W> gh = nnActGrad(t.pre[NN_H - 1], nnLinearT<NN_OUT, NN_W>(g, w, NN_H));

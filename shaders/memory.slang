@@ -1,5 +1,6 @@
-// Per-room light memory query. The host trains nothing here: it uploads a room matrix already corrected by the ridge solve.
-// ARM >= 3 uses this file through cache.slang. The feature order is a line-by-line port of rtgi/learn/model.py::point_features.
+// Per-room light memory query. The host trains nothing here: it uploads a room matrix already corrected by the ridge
+// solve. ARM >= 3 uses this file through cache.slang. The feature order is a line-by-line port of
+// rtgi/learn/model.py::point_features.
 #ifndef MEMORY_SLANG
 #define MEMORY_SLANG
 #include "mlp.slang"
@@ -7,9 +8,10 @@
 StructuredBuffer<float> gState;
 uniform uint gStateN;
 ByteAddressBuffer gMemNet;
-StructuredBuffer<float> gMemW;       // rooms x 3 x NN_OUT, row major, already multiplied by scale(state)
+StructuredBuffer<float> gMemW; // rooms x 3 x NN_OUT, row major, already multiplied by scale(state)
 
-static const uint S_W1 = 0, S_W2 = 1, S_H = 2, S_FR = 3, S_WALL = 4, S_FLOOR = 7, S_CEIL = 10, S_LAMP = 13, S_PERSON = 41;
+static const uint S_W1 = 0, S_W2 = 1, S_H = 2, S_FR = 3, S_WALL = 4, S_FLOOR = 7, S_CEIL = 10, S_LAMP = 13,
+                  S_PERSON = 41;
 static uint gMemRoom;
 static float3 gMemOrigin;
 static float gMemSide;
@@ -20,8 +22,14 @@ void memEnter(uint w, float3 origin, float side)
     gMemOrigin = origin;
     gMemSide = side;
 }
-float memState(uint i) { return gState[gMemRoom * gStateN + i]; }
-float3 memCanon(float3 v) { return float3(v.x * gMemSide, v.y, v.z); }
+float memState(uint i)
+{
+    return gState[gMemRoom * gStateN + i];
+}
+float3 memCanon(float3 v)
+{
+    return float3(v.x * gMemSide, v.y, v.z);
+}
 
 CoopVec<half, NN_OUT> memPhiValues(float3 p, float3 n, float3 wo, float rough, float3 f0)
 {
@@ -100,7 +108,18 @@ float3 memRadiance(Surf s, float3 woWorld)
     return max(L, float3(0, 0, 0)) * demodFactor(s);
 }
 
-float cacheCell(float3 p) { return 0.0f; }
-bool cacheQuery(Surf s, float3 wo, inout Rng r, out float3 L) { L = memRadiance(s, wo); return true; }
-bool cacheIndirect(Surf s, float3 wo, inout Rng r, out float3 L) { L = memRadiance(s, wo); return true; }
+float cacheCell(float3 p)
+{
+    return 0.0f;
+}
+bool cacheQuery(Surf s, float3 wo, inout Rng r, out float3 L)
+{
+    L = memRadiance(s, wo);
+    return true;
+}
+bool cacheIndirect(Surf s, float3 wo, inout Rng r, out float3 L)
+{
+    L = memRadiance(s, wo);
+    return true;
+}
 #endif

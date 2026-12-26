@@ -14,13 +14,16 @@ Design choices where the handoff is underspecified (fixed before results):
 - "5% false alarms" is episode-level over validation episodes that cannot become positive; per-frame false-alarm rate is reported as a diagnostic. Episode level is the natural unit because the reported detection metric is also episode-level.
 - In positive episodes any alarm before first direct visibility counts as warned; warning time uses the earliest alarm.
 """
+
 import sys, os, json, time, gc, argparse, hashlib
 from pathlib import Path
+
 R = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(R / "src"))
 import numpy as np
 import torch, torch.nn as nn
 from rtgi import gpu, fleet as F, fleet_arms as A
+
 gpu.device(interop=True)  # required before FleetGPU when FleetMemory is constructed
 from rtgi.memory_arm import FleetMemory
 
@@ -38,7 +41,7 @@ def camera(x, k, rng):
     e = np.clip(x * k, 0, 1) * 9000
     e = rng.poisson(e) + rng.normal(0, 3, e.shape)
     v = np.clip(e / 9000, 0, 1)
-    return np.round(255 * np.where(v <= .0031308, 12.92 * v, 1.055 * v ** (1 / 2.4) - .055)) / 255
+    return np.round(255 * np.where(v <= 0.0031308, 12.92 * v, 1.055 * v ** (1 / 2.4) - 0.055)) / 255
 
 
 def memory_config():
@@ -54,10 +57,29 @@ def make_arm(method, fg):
     if method == "pt1":
         return A.FleetPT(fg, dict(render=dict(mode=0, spp=1, max_bounce=48, rr_start=5)))
     if method == "sharc":
-        return A.FleetSharc(fg, dict(render=dict(spp=1, max_bounce=48, rr_start=5), sharc=dict(mode=1, bounces=48, voxel=0.3, tile=1, accum_frames=30, stale_frames=32, jitter=0.0)))
+        return A.FleetSharc(
+            fg,
+            dict(
+                render=dict(spp=1, max_bounce=48, rr_start=5),
+                sharc=dict(mode=1, bounces=48, voxel=0.3, tile=1, accum_frames=30, stale_frames=32, jitter=0.0),
+            ),
+        )
     if method == "memory":
         paths, forget = memory_config()
-        return FleetMemory(fg, dict(render=dict(spp=1, max_bounce=48, rr_start=5), memory=dict(model=R / "outputs/model_memory_0.pt", paths=paths, forget=forget, memory=True, shader_phi=True, fused=True)))
+        return FleetMemory(
+            fg,
+            dict(
+                render=dict(spp=1, max_bounce=48, rr_start=5),
+                memory=dict(
+                    model=R / "outputs/model_memory_0.pt",
+                    paths=paths,
+                    forget=forget,
+                    memory=True,
+                    shader_phi=True,
+                    fused=True,
+                ),
+            ),
+        )
     if method == "pt256":
         return A.FleetPT(fg, dict(render=dict(mode=0, spp=256, max_bounce=48, rr_start=5)))
     raise ValueError(method)
@@ -65,18 +87,39 @@ def make_arm(method, fg):
 
 def config_fingerprint(method):
     """Hash every renderer/camera/label convention that affects a cached episode file."""
-    cfg = dict(task7_version=1, method=method, res=RES, T=TEP, camera="per-image-per-frame autoexposure; copy of corner_go_no_go camera", label_version=1)
-    if method == "direct": cfg["render"] = dict(mode=2, spp=8, max_bounce=48, rr_start=5)
-    elif method == "pt1": cfg["render"] = dict(mode=0, spp=1, max_bounce=48, rr_start=5)
-    elif method == "pt256": cfg["render"] = dict(mode=0, spp=256, max_bounce=48, rr_start=5)
+    cfg = dict(
+        task7_version=1,
+        method=method,
+        res=RES,
+        T=TEP,
+        camera="per-image-per-frame autoexposure; copy of corner_go_no_go camera",
+        label_version=1,
+    )
+    if method == "direct":
+        cfg["render"] = dict(mode=2, spp=8, max_bounce=48, rr_start=5)
+    elif method == "pt1":
+        cfg["render"] = dict(mode=0, spp=1, max_bounce=48, rr_start=5)
+    elif method == "pt256":
+        cfg["render"] = dict(mode=0, spp=256, max_bounce=48, rr_start=5)
     elif method == "sharc":
         cfg["render"] = dict(mode=1, spp=1, max_bounce=48, rr_start=5)
-        cfg["sharc"] = {**A.FLEET_SHARC, **dict(mode=1, bounces=48, voxel=0.3, tile=1, accum_frames=30, stale_frames=32, jitter=0.0)}
+        cfg["sharc"] = {
+            **A.FLEET_SHARC,
+            **dict(mode=1, bounces=48, voxel=0.3, tile=1, accum_frames=30, stale_frames=32, jitter=0.0),
+        }
     elif method == "memory":
         paths, forget = memory_config()
         mp = R / "outputs/model_memory_0.pt"
         cfg["render"] = dict(mode=1, spp=1, max_bounce=48, rr_start=5)
-        cfg["memory"] = dict(paths=paths, forget=forget, model="model_memory_0.pt", model_mtime=mp.stat().st_mtime, fused=True, shader_phi=True, seed=100)
+        cfg["memory"] = dict(
+            paths=paths,
+            forget=forget,
+            model="model_memory_0.pt",
+            model_mtime=mp.stat().st_mtime,
+            fused=True,
+            shader_phi=True,
+            seed=100,
+        )
     blob = json.dumps(cfg, sort_keys=True).encode()
     return hashlib.sha256(blob).hexdigest()[:16], json.dumps(cfg, sort_keys=True)
 
@@ -91,7 +134,9 @@ def render_episodes(method, fleet_seed):
         oldfp = str(z["config_hash"]) if "config_hash" in z.files else "missing"
         z.close()
         if oldfp != fp:
-            raise RuntimeError(f"{out} exists with config hash {oldfp}, expected {fp}; move it aside before rerendering")
+            raise RuntimeError(
+                f"{out} exists with config hash {oldfp}, expected {fp}; move it aside before rerendering"
+            )
         print(f"reusing cached {method} fleet {fleet_seed}", flush=True)
         return out
     print(f"render {method} fleet {fleet_seed}", flush=True)
@@ -104,13 +149,22 @@ def render_episodes(method, fleet_seed):
     def cb(i, t, arm):
         D, I = arm.image()
         total = D + I
-        k = .18 / np.maximum(total.mean(axis=(1, 2, 3), keepdims=True), 1e-6)
+        k = 0.18 / np.maximum(total.mean(axis=(1, 2, 3), keepdims=True), 1e-6)
         x[:, t] = np.round(camera(total, k, rng) * 255).astype(np.uint8)
         vis[:, t] = arm.seen_np() > 0
 
     A.run(arm, range(TEP), on_frame=cb)
     fleet_kind = fg.f.kind.astype(np.uint8)
-    np.savez(out, x=x, vis=vis, kind=fleet_kind, fleet_seed=np.array(fleet_seed), method=np.array(method), config_hash=np.array(fp), config=np.array(cfgjson))
+    np.savez(
+        out,
+        x=x,
+        vis=vis,
+        kind=fleet_kind,
+        fleet_seed=np.array(fleet_seed),
+        method=np.array(method),
+        config_hash=np.array(fp),
+        config=np.array(cfgjson),
+    )
     del arm, x
     gc.collect()
     return out
@@ -178,27 +232,43 @@ def feature_batch(x, wi, ti):
 
 class TinyCNN(nn.Module):
     """About 110k parameters (<200k), one architecture for every renderer."""
+
     def __init__(self):
         super().__init__()
         self.net = nn.Sequential(
-            nn.Conv2d(9, 32, 5, 2, 2), nn.BatchNorm2d(32), nn.GELU(),
-            nn.Conv2d(32, 64, 3, 2, 1), nn.BatchNorm2d(64), nn.GELU(),
-            nn.Conv2d(64, 64, 3, 2, 1), nn.BatchNorm2d(64), nn.GELU(),
-            nn.Conv2d(64, 64, 3, 2, 1), nn.BatchNorm2d(64), nn.GELU(),
-            nn.AdaptiveAvgPool2d(1), nn.Flatten(), nn.Linear(64, 1),
+            nn.Conv2d(9, 32, 5, 2, 2),
+            nn.BatchNorm2d(32),
+            nn.GELU(),
+            nn.Conv2d(32, 64, 3, 2, 1),
+            nn.BatchNorm2d(64),
+            nn.GELU(),
+            nn.Conv2d(64, 64, 3, 2, 1),
+            nn.BatchNorm2d(64),
+            nn.GELU(),
+            nn.Conv2d(64, 64, 3, 2, 1),
+            nn.BatchNorm2d(64),
+            nn.GELU(),
+            nn.AdaptiveAvgPool2d(1),
+            nn.Flatten(),
+            nn.Linear(64, 1),
         )
+
     def forward(self, x):
         return self.net(x)[:, 0]
 
 
 class SplitData:
     """Frame-sample index over one or more rendered fleets. Episodes never overlap splits."""
+
     def __init__(self, paths):
         self.sets = [EpisodeData(p) for p in paths]
         fi, wi, ti, yy = [], [], [], []
         for j, s in enumerate(self.sets):
             w, t = np.nonzero(s.valid)
-            fi.append(np.full(len(w), j, np.int16)); wi.append(w.astype(np.int16)); ti.append(t.astype(np.int16)); yy.append(s.y[w, t].astype(np.float32))
+            fi.append(np.full(len(w), j, np.int16))
+            wi.append(w.astype(np.int16))
+            ti.append(t.astype(np.int16))
+            yy.append(s.y[w, t].astype(np.float32))
         self.fi_np = np.concatenate(fi).astype(np.int32)
         self.wi_np = np.concatenate(wi).astype(np.int32)
         self.ti_np = np.concatenate(ti).astype(np.int32)
@@ -262,7 +332,7 @@ def train_one(method, det_seed, epochs=8, batch_size=64):
         tot = cnt = 0.0
         model.train()
         for a in range(0, n, batch_size):
-            ids = perm[a:a + batch_size]
+            ids = perm[a : a + batch_size]
             if len(ids) < 2:
                 continue  # BatchNorm cannot update from a one-sample tail batch
             x, y, _ = train.batch(ids)
@@ -270,15 +340,35 @@ def train_one(method, det_seed, epochs=8, batch_size=64):
             opt.zero_grad(set_to_none=True)
             loss.backward()
             opt.step()
-            tot += float(loss.detach()) * len(y); cnt += len(y)
+            tot += float(loss.detach()) * len(y)
+            cnt += len(y)
         print(f"  epoch {ep}: loss {tot / max(cnt, 1):.5f}", flush=True)
     val_scores = val.scores(model)
-    torch.save(dict(sd=model.state_dict(), params=npar, method=method, det_seed=det_seed, epochs=epochs, batch_size=batch_size, train_seconds=time.time() - t0), ckpt)
-    np.savez(scorefile,
-             val_scores=val_scores.cpu().numpy(), val_fi=val.fi.cpu().numpy(), val_wi=val.wi.cpu().numpy(), val_ti=val.ti.cpu().numpy(), val_y=val.yy.cpu().numpy(),
-             train_seconds=np.array(time.time() - t0), params=np.array(npar))
+    torch.save(
+        dict(
+            sd=model.state_dict(),
+            params=npar,
+            method=method,
+            det_seed=det_seed,
+            epochs=epochs,
+            batch_size=batch_size,
+            train_seconds=time.time() - t0,
+        ),
+        ckpt,
+    )
+    np.savez(
+        scorefile,
+        val_scores=val_scores.cpu().numpy(),
+        val_fi=val.fi.cpu().numpy(),
+        val_wi=val.wi.cpu().numpy(),
+        val_ti=val.ti.cpu().numpy(),
+        val_y=val.yy.cpu().numpy(),
+        train_seconds=np.array(time.time() - t0),
+        params=np.array(npar),
+    )
     del train, val, model
-    gc.collect(); torch.cuda.empty_cache()
+    gc.collect()
+    torch.cuda.empty_cache()
     return ckpt, scorefile
 
 
@@ -295,9 +385,13 @@ def episode_max_scores(scores, samples, negative=True):
     scores_np = scores.detach().cpu().numpy() if torch.is_tensor(scores) else np.asarray(scores)
     rows = {}
     for idx in range(len(samples.fi)):
-        fi = int(samples.fi_np[idx]); w = int(samples.wi_np[idx]); t = int(samples.ti_np[idx]); label = bool(samples.yy_np[idx] > .5)
+        fi = int(samples.fi_np[idx])
+        w = int(samples.wi_np[idx])
+        t = int(samples.ti_np[idx])
+        label = bool(samples.yy_np[idx] > 0.5)
         s = samples.sets[fi]
-        first = int(s.first_vis[w]); positive_episode = bool(s.kind[w] == 0 and first < 10_000)
+        first = int(s.first_vis[w])
+        positive_episode = bool(s.kind[w] == 0 and first < 10_000)
         if negative and positive_episode:
             continue
         if not negative and not positive_episode:
@@ -337,8 +431,13 @@ def eval_episodes(test, scores, thr):
     scores_np = scores.detach().cpu().numpy() if torch.is_tensor(scores) else np.asarray(scores)
     per = {}
     for idx in range(len(test.fi)):
-        fi = int(test.fi_np[idx]); w = int(test.wi_np[idx]); t = int(test.ti_np[idx]); label = bool(test.yy_np[idx] > .5)
-        s = test.sets[fi]; first = int(s.first_vis[w]); positive_episode = bool(s.kind[w] == 0 and first < 10_000)
+        fi = int(test.fi_np[idx])
+        w = int(test.wi_np[idx])
+        t = int(test.ti_np[idx])
+        label = bool(test.yy_np[idx] > 0.5)
+        s = test.sets[fi]
+        first = int(s.first_vis[w])
+        positive_episode = bool(s.kind[w] == 0 and first < 10_000)
         key = (fi, w, positive_episode, first)
         per.setdefault(key, []).append((t, label, float(scores_np[idx])))
     warn_times, npos, warned = [], 0, 0
@@ -355,7 +454,17 @@ def eval_episodes(test, scores, thr):
         else:
             nneg += 1
             false_alarm += bool(hits)
-    return dict(positive_episodes=npos, warned_episodes=warned, share_warned=warned / max(npos, 1), warning_seconds=warn_times, mean_warning_seconds=float(np.mean(warn_times)) if warn_times else np.nan, median_warning_seconds=float(np.median(warn_times)) if warn_times else np.nan, negative_episodes=nneg, false_alarm_episodes=false_alarm, episode_false_alarm_rate=false_alarm / max(nneg, 1))
+    return dict(
+        positive_episodes=npos,
+        warned_episodes=warned,
+        share_warned=warned / max(npos, 1),
+        warning_seconds=warn_times,
+        mean_warning_seconds=float(np.mean(warn_times)) if warn_times else np.nan,
+        median_warning_seconds=float(np.median(warn_times)) if warn_times else np.nan,
+        negative_episodes=nneg,
+        false_alarm_episodes=false_alarm,
+        episode_false_alarm_rate=false_alarm / max(nneg, 1),
+    )
 
 
 def evaluate_method(method, det_seed):
@@ -369,9 +478,20 @@ def evaluate_method(method, det_seed):
     test = SplitData([DATA / f"pt256_{s}.npz" for s in TEST_SEEDS])
     test_scores = test.scores(model)
     met = eval_episodes(test, test_scores, thr)
-    met.update(method=method, det_seed=det_seed, threshold=thr, val_frame_false_alarm_rate=val_fpr, val_negative_frames=val_neg_frames, val_episode_false_alarm_rate=val_ep_fpr, val_negative_episodes=val_negs, train_epochs=ckpt.get("epochs"), train_seconds=ckpt.get("train_seconds"))
+    met.update(
+        method=method,
+        det_seed=det_seed,
+        threshold=thr,
+        val_frame_false_alarm_rate=val_fpr,
+        val_negative_frames=val_neg_frames,
+        val_episode_false_alarm_rate=val_ep_fpr,
+        val_negative_episodes=val_negs,
+        train_epochs=ckpt.get("epochs"),
+        train_seconds=ckpt.get("train_seconds"),
+    )
     del val, test, model
-    gc.collect(); torch.cuda.empty_cache()
+    gc.collect()
+    torch.cuda.empty_cache()
     return met
 
 
@@ -381,7 +501,26 @@ def evaluate_all():
 
 def write_results(rows):
     import csv
-    fields = ["method", "det_seed", "threshold", "positive_episodes", "warned_episodes", "share_warned", "mean_warning_seconds", "median_warning_seconds", "negative_episodes", "false_alarm_episodes", "episode_false_alarm_rate", "val_frame_false_alarm_rate", "val_negative_frames", "val_episode_false_alarm_rate", "val_negative_episodes", "train_epochs", "train_seconds"]
+
+    fields = [
+        "method",
+        "det_seed",
+        "threshold",
+        "positive_episodes",
+        "warned_episodes",
+        "share_warned",
+        "mean_warning_seconds",
+        "median_warning_seconds",
+        "negative_episodes",
+        "false_alarm_episodes",
+        "episode_false_alarm_rate",
+        "val_frame_false_alarm_rate",
+        "val_negative_frames",
+        "val_episode_false_alarm_rate",
+        "val_negative_episodes",
+        "train_epochs",
+        "train_seconds",
+    ]
     with open(R / "outputs/robot_detector.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fields)
         w.writeheader()
@@ -401,7 +540,10 @@ def write_results(rows):
         others = {m: float(np.mean([r["share_warned"] for r in rs])) for m, rs in by_method.items() if m != "direct"}
         print("direct-only share warned", direct_share, "other-method means", others, flush=True)
         if others and direct_share >= max(others.values()) - 0.02:
-            print("TASK7_CHECK_NOTE: direct-only nearly matches the others; bounced light did not matter here.", flush=True)
+            print(
+                "TASK7_CHECK_NOTE: direct-only nearly matches the others; bounced light did not matter here.",
+                flush=True,
+            )
     print(json.dumps(rows, indent=2), flush=True)
 
 
