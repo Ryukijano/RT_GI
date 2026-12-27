@@ -58,7 +58,7 @@ for s in ("diffuse_room", "glossy_gallery", "thin_partitions"):
         abs(V.mean() / T.mean() - 1) < 0.005,
         f"mean ratio {V.mean() / T.mean():.4f}, worst 20x20 block {np.abs(V / T - 1).max():.3f}",
     )
-    for arm in ("sharc", "neural"):
+    for arm in ("sharc",):
         a = arms.make(sg, res, dict(arm=arm, render=dict(r1, cone_threshold=1e9)))
         arms.run(a, 4)
         D4, I4 = a.probe(0.3, 1024)

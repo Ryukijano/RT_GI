@@ -55,6 +55,7 @@ Run from the repository root, in this order.
 
 | Command | Writes |
 |---|---|
+| `.venv/bin/python tests/check_pipeline.py` | correctness gate: fails on black, flat, NaN or stale output, and on a lost light-switch regression |
 | `.venv/bin/python tests/headroom.py` | `outputs/headroom.csv` (all variants, GPU time), `outputs/room_truth.npz` (references) |
 | `.venv/bin/python tests/seeds.py` | `outputs/seeds.csv`; needs `room_truth.npz` |
 | `.venv/bin/python tests/kitchen_test.py` | `outputs/kitchen.csv`, `kitchen.png`, `kitchen_day_ref.png` |
@@ -74,7 +75,7 @@ Run from the repository root, in this order.
 | `src/rtgi/gpu.py`, `src/rtgi/scene.py`, `src/rtgi/metrics.py` | Device and buffers, scene description, relMSE and tone mapping |
 | `src/denoise_dlssrr/` | CUDA wrapper for DLSS Ray Reconstruction |
 | `page/` | Web page with the lamp mixer and recovery curves |
-| `docs/`, `src/rtgi/learn/`, `src/rtgi/fleet*.py`, `src/rtgi/memory_arm.py` | Earlier neural-cache and robot-fleet experiments, not used by the results above |
+| `docs/` | Experiment notes, reviews and the project history, including the earlier neural-cache and robot-fleet line (removed in favour of this design; see git history) |
 
 ## Known limits
 
@@ -86,7 +87,7 @@ Run from the repository root, in this order.
 
 ## Licences and credits
 
-This repository has no licence file yet. Downloaded code and models are not redistributed here.
+The repository code is Apache-2.0 (see `LICENSE`). Downloaded code and models are not redistributed here.
 
 - Living room: Jay-Artist, CC BY 3.0. Kitchen: Jay-Artist ([Blend Swap 5156](https://blendswap.com/blend/5156)), CC BY, modified by Kate Anderson. Both come from [RTXPT-Assets](https://github.com/NVIDIA-RTX/RTXPT-Assets); see its `ArtLicenses.txt`.
 - Spot: [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie), BSD-3; licence in `external/assets/spot/LICENSE`.
