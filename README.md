@@ -1,5 +1,7 @@
 # One memory per lamp
 
+**[Comparison page with the lamp mixer and recovery curves](https://ryukijano.github.io/RT_GI/)** · [Video](outputs/light_memory.mp4)
+
 A path-traced living room with a walking Spot robot, rendered on a DGX Spark. Each frame is traced at 960x540 with one sample per pixel, uses NVIDIA's SHaRC radiance cache for bounced light, and is reconstructed to 1920x1080 by DLSS Ray Reconstruction.
 
 A normal cache stores the sum of all light. When a lamp goes out, the old light has to fade from that sum. Here the cache keeps a separate memory for each light (sun, ceiling lamp, floor lamp) and one for the sky. Light adds up, so switching a lamp rescales its memory instead of relearning the room.
