@@ -89,7 +89,7 @@ Run from the repository root, in this order.
 
 ## Licences and credits
 
-The repository code is Apache-2.0 (see `LICENSE`). Downloaded code and models are not redistributed here.
+The repository code is MIT (see `LICENSE`). Downloaded code and models are not redistributed here.
 
 - Living room: Jay-Artist, CC BY 3.0. Kitchen: Jay-Artist ([Blend Swap 5156](https://blendswap.com/blend/5156)), CC BY, modified by Kate Anderson. Both come from [RTXPT-Assets](https://github.com/NVIDIA-RTX/RTXPT-Assets); see its `ArtLicenses.txt`.
 - Spot: [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie), BSD-3; licence in `external/assets/spot/LICENSE`.

@@ -3,7 +3,7 @@
 You are the implementing agent. Read this whole file before running anything. Do the tasks **in order**. Each task ends in a **Check**.
 If a check fails, do not go on and do not loosen the check: follow "If it fails". If that also fails, stop and report to the user.
 
-Root folder (every path below is relative to it): `/home/aimsgroupuol/AIMSgeneral/Gyanateet/RT_GI`
+Root folder (every path below is relative to it): the root of this repository
 
 ---------------------------------------------------------------------------
 ## 0. Rules (breaking any of these ruins the work or harms the user)
@@ -66,7 +66,7 @@ Separate, on a different room set (seed 1): best SHaRC tried 0.083, state networ
 
 ## Task 0. Safety net and sanity
 ```
-cd /home/aimsgroupuol/AIMSgeneral/Gyanateet/RT_GI
+cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"  # the repository root
 printf '.venv/\nexternal/\noutputs/\nsrc/denoise_dlssrr/logs/\n__pycache__/\n*.so\n' > .gitignore
 git init -q && git add -A && git commit -qm baseline        # local only, never push
 timeout 115 .venv/bin/python tests/validate_renderer.py
