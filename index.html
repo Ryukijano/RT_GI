@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A room that remembers its lamps</title>
+<meta name="claude:search" content="An interactive before-and-after of a path-traced living room with a walking robot. Drag across the video to compare a standard light cache with one that keeps a separate memory per lamp while the lights switch. Below it, a lamp mixer, a recovery chart and the limits of the test.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --ink: #1b1512; --paper: #f7f7f5; --spot: #f2b705; --wood: #5b2c12; --quiet: #5d554f;
+  --heading: clamp(1.9rem, 3.6vw, 3rem); --body: 1.125rem; --small: 0.9375rem;
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 var(--body)/1.5 "Familjen Grotesk", "Helvetica Neue", Arial, sans-serif; overflow-x: clip; }
+h1, h2, p, figure { margin: 0; }
+h1, h2 { font-weight: 700; line-height: 1; letter-spacing: -0.03em; text-wrap: balance; }
+h2 { font-size: var(--heading); }
+p { max-width: 62ch; text-wrap: pretty; }
+a { color: inherit; text-underline-offset: 0.2em; }
+.wrap { width: min(100% - 2.5rem, 1200px); margin-inline: auto; }
+#play { position: absolute; z-index: 3; right: 1.25rem; bottom: 1.25rem; min-width: 5.5rem; height: 44px; border: 0; background: rgb(20 11 6 / 0.75); color: #fff; font: 500 var(--small) inherit; font-family: inherit; cursor: pointer; }
+.idea :focus-visible { outline-color: var(--ink); }
+:focus-visible { outline: 3px solid var(--spot); outline-offset: 3px; }
+
+/* Opening: the render fills the screen, the words sit on the dark floor. */
+.stage { position: relative; height: 100svh; min-height: 560px; max-height: 1200px; background: #1b1512; color: #fff; overflow: hidden; touch-action: pan-y; cursor: ew-resize; }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.stage video { position: absolute; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
+.stage::after { content: ""; position: absolute; inset: 45% 0 0; background: linear-gradient(transparent, rgb(20 11 6 / 0.82) 78%); pointer-events: none; }
+.words { position: absolute; z-index: 2; inset: auto 0 clamp(1.25rem, 4vh, 2.75rem); pointer-events: none; }
+h1 { font-size: clamp(2.6rem, 5.6vw, 5.6rem); line-height: 0.94; letter-spacing: -0.045em; max-width: 13ch; }
+@media (min-width: 900px) { .words { display: grid; justify-content: end; } }
+.words p { margin-top: 1rem; max-width: 46ch; }
+.side { position: absolute; z-index: 2; top: 1.25rem; font-weight: 500; font-size: var(--small); padding: 0.3rem 0.6rem; background: rgb(20 11 6 / 0.75); pointer-events: none; }
+#left { left: 1.25rem; } #right { right: 1.25rem; text-align: right; }
+#handle { position: absolute; z-index: 3; top: 0; bottom: 0; width: 44px; margin-left: -22px; padding: 0; border: 0; background: linear-gradient(90deg, transparent 21px, #fff 21px 23px, transparent 23px); cursor: ew-resize; touch-action: none; }
+#handle::after { content: ""; position: absolute; left: 6px; top: 42%; width: 32px; height: 32px; border-radius: 50%; background: var(--spot); box-shadow: 0 2px 10px rgb(0 0 0 / 0.4); }
+
+.idea { background: var(--spot); padding-block: clamp(4rem, 9vw, 7.5rem); }
+.idea .wrap { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(2rem, 6vw, 5rem); align-items: center; }
+.idea p { margin-top: 1.25rem; }
+#mix { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; }
+.lamps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem 1.5rem; margin-top: 1rem; }
+.lamps label { display: block; font-weight: 500; font-size: var(--small); }
+input[type=range] { width: 100%; height: 44px; margin: 0; accent-color: var(--ink); }
+
+.proof { padding-block: clamp(4rem, 9vw, 7.5rem); }
+.proof p { margin-top: 1.25rem; }
+#chart { display: block; width: 100%; height: clamp(300px, 42vw, 480px); margin-top: 2.5rem; }
+#chart text { font: 500 15px "Familjen Grotesk", Arial, sans-serif; fill: var(--ink); }
+.scroll { overflow-x: auto; margin-top: 2rem; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 0.7rem 0.75rem 0.7rem 0; text-align: right; border-bottom: 1px solid rgb(27 21 18 / 0.18); }
+th { font-weight: 500; font-size: var(--small); color: var(--quiet); }
+th:first-child, td:first-child { text-align: left; }
+tr.ours td { font-weight: 700; }
+
+.fields { background: var(--wood); color: #fff; padding-block: clamp(4rem, 9vw, 7.5rem); }
+.fields dl { display: grid; gap: 0; margin: 2.5rem 0 0; }
+.fields dl div { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 0.25rem 2rem; padding-block: 1.25rem; border-top: 1px solid rgb(255 255 255 / 0.28); }
+dt { font-weight: 700; } dd { margin: 0; max-width: 62ch; }
+
+.limits { padding-block: clamp(4rem, 9vw, 7.5rem); }
+.limits ul { margin: 1.75rem 0 0; padding: 0 0 0 1.1rem; max-width: 62ch; } .limits li + li { margin-top: 0.6rem; }
+footer { border-top: 1px solid rgb(27 21 18 / 0.18); padding-block: 1.5rem 3rem; font-size: var(--small); color: var(--quiet); }
+footer p { max-width: 65ch; }
+@media (max-width: 760px) {
+    .idea .wrap, .fields dl div { grid-template-columns: minmax(0, 1fr); }
+  table { font-size: var(--small); }
+}
+</style>
+</head>
+<body>
+<header class="stage" id="stage">
+  <video id="film" src="show.mp4" muted loop playsinline autoplay preload="auto" poster="poster.jpg"></video>
+  <canvas id="view" role="img" aria-label="A path-traced living room with a yellow four-legged robot. The lights switch while two renderers are compared side by side."></canvas>
+  <div class="side" id="left">Standard light cache</div>
+  <div class="side" id="right">One memory per lamp</div>
+  <button id="handle" type="button" role="slider" aria-label="Compare the two renderers" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></button>
+  <button id="play" type="button">Pause</button>
+  <div class="words wrap">
+    <h1>The sun goes. The light stays.</h1>
+    <p>Fast ray tracers remember bounced light, so they keep showing light that is already gone. Drag to compare the fix.</p>
+  </div>
+</header>
+<main>
+<section class="idea"><div class="wrap">
+  <div>
+    <h2>Light adds up, so remember each lamp on its own</h2>
+    <p>The usual cache stores one mixed colour for every patch of wall. When a lamp changes, all of it is wrong and has to be learned again.</p>
+    <p>We store what each lamp does at a fixed strength. The picture is the sum, so switching, dimming or recolouring a lamp is a multiplication. A robot simulator already knows its lamp settings, so nothing has to be relearned.</p>
+  </div>
+  <figure>
+    <canvas id="mix" width="960" height="540" role="img" aria-label="The room mixed live from separately rendered lamp images"></canvas>
+    <div class="lamps">
+      <label for="sun">Daylight<input type="range" id="sun" min="0" max="100" value="0"></label>
+      <label for="ceiling">Ceiling lamp<input type="range" id="ceiling" min="0" max="100" value="70"></label>
+      <label for="floor">Floor lamp<input type="range" id="floor" min="0" max="100" value="100"></label>
+    </div>
+  </figure>
+</div></section>
+<section class="proof"><div class="wrap">
+  <h2>The standard cache takes over a second to forget the sun</h2>
+  <p>Error of the finished 1080p picture after the sun goes, against a slow, converged render. Lower is better, and each step up the scale is ten times worse. Lines are the average of three runs. At 60 frames per second, 64 frames is about one second.</p>
+  <svg id="chart" role="img" aria-label="Error after the light switch for three methods"></svg>
+  <div class="scroll"><table id="table"></table></div>
+</div></section>
+<section class="fields"><div class="wrap">
+  <h2>It takes five fields to get one picture right</h2>
+  <dl>
+    <div><dt>Physics</dt><dd>Light from separate lamps simply adds. That fact does the work here.</dd></div>
+    <div><dt>Graphics</dt><dd>Ray tracing follows light as it bounces: one path per pixel, 708,000 triangles.</dd></div>
+    <div><dt>Machine learning</dt><dd>NVIDIA's Ray Reconstruction network turns those few noisy rays into a clean 1080p picture.</dd></div>
+    <div><dt>Statistics</dt><dd>Every path is a random sample. The cache is a running average, and averages are slow to forget.</dd></div>
+    <div><dt>Robotics</dt><dd>Training rooms change their lights constantly. A camera image with yesterday's light teaches the wrong thing.</dd></div>
+  </dl>
+</div></section>
+<section class="limits"><div class="wrap">
+  <h2>What this does not show yet</h2>
+  <ul>
+    <li>The numbers above are from this living room. In a kitchen (one run) ours led only in the first frames after a switch. When the sun came back it ended worst, at 0.18 against 0.14 for the standard cache and 0.09 with no cache, because dark corners filled up too bright. We do not know why yet.</li>
+    <li>More lamps cost more: every lamp that is on adds a lookup.</li>
+    <li>It fixes lamps that change strength or colour. Lamps and furniture that move still have to be relearned.</li>
+    <li>When the light holds still, neither cache helps much after Ray Reconstruction. By day all three tie. In steady evening light, skipping the cache was best (0.028, against 0.033 for the standard cache and 0.034 for ours).</li>
+    <li>The standard cache is NVIDIA's own SHaRC code with the settings of its RTXPT 1.9 sample, in our renderer. It has better options than those settings. Its responsive mode recovers sooner (0.045 after 64 frames, one run). A simulator could also wipe the cache at every switch: that scored 0.094 after one frame and 0.033 after 64 (one run), against 0.045 and 0.027 for ours.</li>
+    <li>The principle is not new. Activision's UberBake (2020) already adds up baked light per lamp in games, and SHaRC users have shared other fixes for the same lag. We apply it to a light cache that is learned live. A short search found no earlier system that does this, but it was short.</li>
+    <li>No robot has been trained on these pictures yet.</li>
+  </ul>
+</div></section>
+</main>
+<footer><div class="wrap"><p>All images are simulated on one NVIDIA DGX Spark. Living room by Jay-Artist, CC BY 3.0, adapted from Morgan McGuire's archive. Spot model from MuJoCo Menagerie, BSD-3; not affiliated with Boston Dynamics or NVIDIA.</p></div></footer>
+<script src="data.js"></script>
+<script src="page.js"></script>
+</body>
+</html>
